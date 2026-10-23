@@ -143,12 +143,17 @@ const PrivacyPolicyPage = () => {
 						Read your top tracks, recently played tracks and liked songs when
 						you ask us to suggest seed songs from your listening
 					</li>
-					<li>Create a new playlist on your connected Spotify account</li>
+					<li>
+						Create a new private playlist on your connected Spotify account
+					</li>
 					<li>Add tracks to and remove tracks from that playlist</li>
 				</ul>
 				<p>
-					Listening data is read only at the moment you ask for suggestions,
-					used to show you seed songs, and not stored. We also store your
+					Listening data is read only at the moment you ask for suggestions and
+					is used to show you seed songs; the suggestions themselves are not
+					stored. If you are signed in, the songs you pick as seeds are saved
+					with that generation in your history, as with any other seed. We
+					also store your
 					Spotify user ID, so we can tell which playlists belong to your
 					account. We do not read your followers or email address.
 				</p>

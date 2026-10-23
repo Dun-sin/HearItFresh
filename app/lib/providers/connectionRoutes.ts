@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { decrypt, encrypt } from '../utils';
+import { requestOrigin } from '../requestOrigin';
 import {
 	deleteConnection,
 	describeOAuthError,
@@ -28,14 +29,17 @@ export const connectRoute = (provider: ProviderName) => async (req: Request) => 
 	const url = new URL(req.url);
 	const state = signOAuthState(url.searchParams.get('userId'));
 	return NextResponse.redirect(
-		providerOAuth[provider].authorizeUrl(callbackUrl(url.origin, provider), state),
+		providerOAuth[provider].authorizeUrl(
+			callbackUrl(requestOrigin(req), provider),
+			state,
+		),
 	);
 };
 
 export const callbackRoute = (provider: ProviderName) => async (req: Request) => {
 	const oauth = providerOAuth[provider];
 	const url = new URL(req.url);
-	const { origin } = url;
+	const origin = requestOrigin(req);
 	const code = url.searchParams.get('code');
 	const rawState = url.searchParams.get('state');
 	const providerError = url.searchParams.get('error');

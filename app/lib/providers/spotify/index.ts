@@ -101,11 +101,13 @@ async function createPlaylist(
 	let userAccountFailed = resolved.status === 'failed';
 
 	if (resolved.status === 'ok') {
+		// private: it lives in the user's own library; app-account playlists stay public so links work
 		const res = await createPlayList(
 			name,
 			description,
 			undefined,
 			resolved.auth.api,
+			false,
 		);
 		if (!('isError' in res)) return toPlaylist(res, true);
 		if (!isAuthRejection(res.err)) return { isError: true, err: res.err };

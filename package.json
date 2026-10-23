@@ -7,6 +7,8 @@
 		"build": "prisma migrate deploy && prisma generate && next build",
 		"start": "next start",
 		"lint": "next lint",
+		"test": "vitest run",
+		"test:watch": "vitest",
 		"semantic-release": "semantic-release",
 		"postinstall": "prisma generate"
 	},
@@ -62,7 +64,8 @@
 		"eslint-config-next": "14.1.0",
 		"postcss": "^8",
 		"tailwindcss": "^3.3.0",
-		"typescript": "^5"
+		"typescript": "^5",
+		"vitest": "^5.0.5"
 	},
 	"config": {
 		"commitizen": {

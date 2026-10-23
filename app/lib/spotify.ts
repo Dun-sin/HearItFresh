@@ -327,6 +327,7 @@ export async function createPlayList(
 	artists: string,
 	type?: 'new' | 'old',
 	api: SpotifyWebApi = spotifyApi,
+	isPublic = true,
 ): Promise<playlistDetails | { isError: boolean; err: any }> {
 	let description = '';
 	if (type === 'new') {
@@ -336,7 +337,7 @@ export async function createPlayList(
 	}
 	try {
 		const data = await retrySpotify(`create playlist "${name}"`, () =>
-			api.createPlaylist(name, { description, public: true }),
+			api.createPlaylist(name, { description, public: isPublic }),
 		);
 		return {
 			id: data.body.uri,

@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { encrypt } from '@/app/lib/utils';
 import { getGoogleUser } from '@/app/lib/googleAuth';
 import prisma from '@/app/lib/prisma';
+import { requestOrigin } from '@/app/lib/requestOrigin';
 
 const client_id = process.env.GOOGLE_CLIENT_ID;
 const client_secret = process.env.GOOGLE_CLIENT_SECRET;
@@ -12,8 +13,7 @@ export async function POST(req: Request) {
 	const res = await req.json();
 	const code = res.code;
 
-	const url = new URL(req.url);
-	const redirect_uri = `${url.origin}`;
+	const redirect_uri = requestOrigin(req);
 
 	// Log the incoming authorization code to help debugging (non-secret, short lived)
 	console.info('Received Google authorization code:', code);

@@ -77,6 +77,15 @@ export type SeedTrackHistory = {
 	image?: string;
 };
 
+async function getStoredHistory(userId: string): Promise<HistoryEntry[]> {
+	const user = await prisma.user.findUnique({ where: { userId } });
+	return (user?.history as unknown as HistoryEntry[] | null) ?? [];
+}
+
+// kind and generatedPlaylists are derived on read; writing them back would copy every generation into the user row
+const toStoredEntry = ({ kind, generatedPlaylists, ...entry }: HistoryEntry) =>
+	entry;
+
 export async function addUserHistory(
 	userId: string,
 	artists: string,
@@ -100,40 +109,27 @@ export async function addUserHistory(
 				: {}),
 		};
 
-		const result = await getUserHistory(userId);
+		const currentHistory = (await getStoredHistory(userId)).map(toStoredEntry);
 
-		let currentHistory: HistoryEntry[] = result ? result : [];
-
-		const artistExists = currentHistory.find(
+		const artistExists = currentHistory.some(
 			(entry: HistoryEntry) => entry.text === entryText,
 		);
 
-		if (artistExists) {
-			const updatedHistory = currentHistory.map((entry: HistoryEntry) =>
-				entry.text === entryText
-					? { ...entry, ...newObject, lastUsed: lastUsedString }
-					: entry,
-			);
+		const updatedHistory = artistExists
+			? currentHistory.map((entry: HistoryEntry) =>
+					entry.text === entryText
+						? { ...entry, ...newObject, lastUsed: lastUsedString }
+						: entry,
+				)
+			: [...currentHistory, newObject];
 
-			await prisma.user.update({
-				where: { userId },
-				data: {
-					history: updatedHistory,
-				},
-			});
-		} else {
-			currentHistory = [...currentHistory, newObject];
-			await prisma.user.update({
-				where: { userId },
-				data: { history: currentHistory },
-			});
-		}
+		await prisma.user.update({
+			where: { userId },
+			data: { history: updatedHistory },
+		});
 
-		// Fetch the updated history from the database
 		const updatedResult = await getUserHistory(userId);
-		const updatedHistory: HistoryEntry[] = updatedResult ? updatedResult : [];
-
-		return { message: 'success', history: updatedHistory };
+		return { message: 'success', history: updatedResult ?? [] };
 	} catch (error) {
 		console.error('Error updating history:', error);
 		return { message: 'error', history: [] };
@@ -145,12 +141,9 @@ export async function removeUserHistory(
 	artistToRemove: string,
 ): Promise<string> {
 	try {
-		const history = await getUserHistory(userId);
-		const currentHistory: HistoryEntry[] = history ? history : [];
-
-		const updatedHistory = currentHistory.filter(
-			(entry: HistoryEntry) => entry.text !== artistToRemove,
-		);
+		const updatedHistory = (await getStoredHistory(userId))
+			.filter((entry: HistoryEntry) => entry.text !== artistToRemove)
+			.map(toStoredEntry);
 
 		await prisma.user.update({
 			where: { userId },
@@ -169,10 +162,7 @@ export async function getUserHistory(
 	userId: string,
 ): Promise<HistoryEntry[] | null | undefined> {
 	try {
-		const history = (await prisma.user.findUnique({ where: { userId } }))
-			?.history;
-
-		const userHistory = (history as unknown as HistoryEntry[]) ?? [];
+		const userHistory = await getStoredHistory(userId);
 		const getSourcePlaylistId = (entry: HistoryEntry) =>
 			entry.sourcePlaylist?.id ??
 			(!entry.text.includes(',') ? entry.text : null);

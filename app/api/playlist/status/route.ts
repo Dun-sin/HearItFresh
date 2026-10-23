@@ -7,13 +7,13 @@ import {
 	type InngestRun,
 } from '@/app/lib/inngest';
 import { isUserFacingError } from '@/app/lib/userFacingErrors';
+import { formatPlaylistOutput } from '@/app/lib/helpers';
 
 const userFacingError = (status: string | null, raw: InngestRun) => {
 	if (status !== 'Failed') return undefined;
 	const message = extractRunErrorMessage(raw);
 	return isUserFacingError(message) ? message : undefined;
 };
-import { formatPlaylistOutput } from '@/app/lib/helpers';
 
 export async function GET(req: Request) {
 	const { searchParams } = new URL(req.url);

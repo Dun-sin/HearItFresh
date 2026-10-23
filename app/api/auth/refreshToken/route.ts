@@ -35,7 +35,12 @@ async function getGoogleUser(access_token: string) {
 export async function POST(req: Request) {
 	const res = await req.json();
 	const encryptedRefreshToken = res.refresh_token;
-	const refreshToken = decrypt(encryptedRefreshToken);
+	let refreshToken = '';
+	try {
+		if (typeof encryptedRefreshToken === 'string') {
+			refreshToken = decrypt(encryptedRefreshToken);
+		}
+	} catch {}
 
 	if (!refreshToken) {
 		return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
