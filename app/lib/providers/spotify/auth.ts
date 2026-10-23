@@ -14,6 +14,9 @@ const SPOTIFY_SCOPE = [
 	'playlist-modify-public',
 	'playlist-modify-private',
 	'playlist-read-private',
+	'user-top-read',
+	'user-read-recently-played',
+	'user-library-read',
 ].join(' ');
 
 export const spotifyOAuth: ProviderOAuth = {

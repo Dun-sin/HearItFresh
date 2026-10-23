@@ -10,8 +10,10 @@ import {
 } from '@/app/lib/helpers';
 import {
 	isUserFacingError,
+	SPOTIFY_NO_LISTENING_HISTORY_ERROR,
 	SPOTIFY_PUBLIC_PLAYLIST_ERROR,
 } from '@/app/lib/userFacingErrors';
+import useSeedSource from '@/app/hooks/useSeedSource';
 
 import React, { useRef, useState, useEffect } from 'react';
 import axios from 'axios';
@@ -81,9 +83,18 @@ const SubmitButton = () => {
 		continueAsGuest,
 		guestCredentials,
 		setGuestCredentials,
+		refreshConnection,
 	} = useAuth();
 	const { setLoadingMessage } = useLoading();
-	const { spotifyPlaylist, hasPlaylistLink, setPlaylistLink } = useInput();
+	const {
+		playlistLink,
+		hasPlaylistLink,
+		setPlaylistLink,
+		setSeedSource,
+		seedRequest,
+		clearSeedRequest,
+	} = useInput();
+	const { source: seedSource } = useSeedSource();
 	const { setHistory } = useHistory();
 	const {
 		isNotPopularArtists,
@@ -187,7 +198,10 @@ const SubmitButton = () => {
 		}
 
 		const pendingLink = takePendingPlaylistLink();
-		if (pendingLink) setPlaylistLink(pendingLink);
+		if (pendingLink) {
+			setSeedSource('link');
+			setPlaylistLink(pendingLink);
+		}
 
 		if (result.guestCredentials) {
 			guestCredentialsRef.current = {
@@ -523,7 +537,7 @@ const SubmitButton = () => {
 			if (process.env.NODE_ENV === 'production') {
 				// Inngest path
 				inngestStartedRef.current = true;
-				const rawLink = spotifyPlaylist.current?.value ?? '';
+				const rawLink = playlistLink.trim();
 				const sourcePlaylistId = rawLink
 					? provider === 'youtube'
 						? extractYoutubePlaylistId(rawLink)
@@ -879,7 +893,8 @@ const SubmitButton = () => {
 		);
 
 		if (derivedProvider === 'spotify' && account?.userAccountFailed) {
-			if (!ownerUserId) setGuestCredentials('spotify', null);
+			if (ownerUserId) refreshConnection('spotify');
+			else setGuestCredentials('spotify', null);
 			toast.warning(
 				"We couldn't use your Spotify account, so this playlist was created on HearItFresh's Spotify account. If this keeps happening, reconnect Spotify in Settings.",
 				{ autoClose: 15000 },
@@ -1032,18 +1047,78 @@ const SubmitButton = () => {
 		}
 	}
 
+	async function handleListeningSeeds() {
+		abortedRef.current = false;
+		inngestStartedRef.current = false;
+		activeGeneratedPlaylistIdRef.current = Math.random()
+			.toString(36)
+			.substring(2, 15);
+		const currentRequestId = activeGeneratedPlaylistIdRef.current;
+		const isStale = () =>
+			activeGeneratedPlaylistIdRef.current !== currentRequestId ||
+			abortedRef.current;
+
+		setErrorMessages({
+			...errorMessages,
+			notCorrectSpotifyLink: false,
+			error: null,
+		});
+		setProvider('spotify');
+
+		try {
+			setLoadingMessage("Looking at what you've been listening to...");
+			const { data } = await axios.post('/api/spotify/listening', {
+				userId: user?.user_id,
+				guestCredentials: guestCredentialsFor('spotify'),
+			});
+			if (isStale()) return;
+
+			if (!data.tracks?.length) {
+				setErrorMessages({
+					...errorMessages,
+					error: SPOTIFY_NO_LISTENING_HISTORY_ERROR,
+				});
+				return;
+			}
+			setExtractedSongs(formatPlaylistTracks(data.tracks));
+		} catch (err: any) {
+			if (isStale()) return;
+			const message = err?.response?.data?.error;
+			setErrorMessages({
+				...errorMessages,
+				error: isUserFacingError(message)
+					? message
+					: "Couldn't load your Spotify listening. Please try again.",
+			});
+		} finally {
+			setLoading(false);
+			setLoadingMessage(null);
+		}
+	}
+
+	useEffect(() => {
+		if (!seedRequest) return;
+		clearSeedRequest();
+		setLoading(true);
+		if (seedRequest.kind === 'listening') handleListeningSeeds();
+		else handleIfItsAPlaylistLink(seedRequest.link);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [seedRequest]);
+
 	const handleSubmit = async () => {
 		if (extractedSongs.length > 0 || themesOnly) {
 			handleSeedPlaylistGeneration();
-		} else {
-			setLoading(true);
-			if (!spotifyPlaylist.current) {
-				setLoading(false);
-				return;
-			}
-			const link = spotifyPlaylist.current.value;
-			handleIfItsAPlaylistLink(link);
+			return;
 		}
+		if (seedSource === 'listening') {
+			setLoading(true);
+			handleListeningSeeds();
+			return;
+		}
+		const link = playlistLink.trim();
+		if (!link) return;
+		setLoading(true);
+		handleIfItsAPlaylistLink(link);
 	};
 
 	const addHistoryToDB = async (

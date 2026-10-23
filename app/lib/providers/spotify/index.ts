@@ -5,13 +5,15 @@ import {
 	getArtistDiscographyTracks as spotifyGetArtistDiscography,
 	getPlaylistDetails as spotifyGetPlaylistDetails,
 	getAllTracksInAPlaylist,
+	getCurrentUserPlaylists,
+	getListeningTracks,
 	getPlaylistOwnerId,
 } from '../../spotify';
 import type SpotifyWebApi from 'spotify-web-api-node';
 import spotifyApi, { ensureCatalogAuth } from '../../spotifyApi';
 import { getDummyApi } from '../../spotify-dummy-auth';
 import { spotifyErrors } from '../../retry';
-import { formatApiError } from '../../utils';
+import { cleanMusicMetadata, formatApiError } from '../../utils';
 import { dropSpotifyConnection, resolveSpotifyUserAuth } from './auth';
 import type {
 	MusicProvider,
@@ -29,6 +31,17 @@ const stripPlaylistPrefix = (uri: string) =>
 		? uri.slice(SPOTIFY_PLAYLIST_URI_PREFIX.length)
 		: uri;
 
+const isPlaylistDetails = (details: any) =>
+	Boolean(details) && typeof details === 'object' && !('message' in details);
+
+const LISTENING_SUGGESTION_COUNT = 30;
+export type LibraryPlaylist = {
+	id: string;
+	name: string;
+	imageUrl: string | null;
+	totalTracks: number | null;
+	ownedByUser: boolean;
+};
 export const isAuthRejection = (err: unknown) => {
 	const status = spotifyErrors.status(err);
 	return status === 401 || status === 403;
@@ -88,7 +101,12 @@ async function createPlaylist(
 	let userAccountFailed = resolved.status === 'failed';
 
 	if (resolved.status === 'ok') {
-		const res = await createPlayList(name, description, undefined, resolved.auth.api);
+		const res = await createPlayList(
+			name,
+			description,
+			undefined,
+			resolved.auth.api,
+		);
 		if (!('isError' in res)) return toPlaylist(res, true);
 		if (!isAuthRejection(res.err)) return { isError: true, err: res.err };
 
@@ -182,13 +200,7 @@ async function getArtistDiscographyTracks(
 	}));
 }
 
-const isPlaylistDetails = (details: any) =>
-	Boolean(details) && typeof details === 'object' && !('message' in details);
-
-async function getPlaylistDetails(
-	externalId: string,
-	ctx?: ProviderAuthCtx,
-) {
+async function getPlaylistDetails(externalId: string, ctx?: ProviderAuthCtx) {
 	const user = await userAuthOrNull(ctx ?? {});
 	let details: any = user
 		? await spotifyGetPlaylistDetails(externalId, user.api)
@@ -210,9 +222,7 @@ async function getAllTracksInPlaylist(
 	ctx?: ProviderAuthCtx,
 ): Promise<ProviderTrack[]> {
 	const user = await userAuthOrNull(ctx ?? {});
-	let items = user
-		? await getAllTracksInAPlaylist(externalId, user.api)
-		: null;
+	let items = user ? await getAllTracksInAPlaylist(externalId, user.api) : null;
 	if (!Array.isArray(items)) {
 		items = await getAllTracksInAPlaylist(externalId, await catalogApi());
 	}
@@ -220,19 +230,89 @@ async function getAllTracksInPlaylist(
 	return items
 		.map((item: any) => item?.track)
 		.filter(Boolean)
-		.map((track: any) => {
-			const artistNames: string[] = (track.artists ?? [])
-				.map((artist: any) => artist?.name)
-				.filter(Boolean);
-			return {
-				provider: 'spotify' as const,
-				externalId: track.id,
-				name: track.name,
-				albumName: track.album?.name,
-				artistNames: artistNames.length > 0 ? artistNames : ['Unknown Artist'],
-				imageUrl: track.album?.images?.[0]?.url ?? null,
-			};
-		});
+		.map(toProviderTrack);
+}
+
+function toProviderTrack(track: any): ProviderTrack {
+	const artistNames: string[] = (track.artists ?? [])
+		.map((artist: any) => artist?.name)
+		.filter(Boolean);
+	return {
+		provider: 'spotify',
+		externalId: track.id,
+		name: track.name,
+		albumName: track.album?.name,
+		artistNames: artistNames.length > 0 ? artistNames : ['Unknown Artist'],
+		imageUrl: track.album?.images?.[0]?.url ?? null,
+	};
+}
+
+export class SpotifyNotConnectedError extends Error {
+	constructor() {
+		super('No usable Spotify connection for this user');
+		this.name = 'SpotifyNotConnectedError';
+	}
+}
+
+async function requireUserApi(ctx: ProviderAuthCtx): Promise<SpotifyWebApi> {
+	const user = await userAuthOrNull(ctx);
+	if (!user) throw new SpotifyNotConnectedError();
+	return user.api;
+}
+
+/** Takes from each listening signal in turn so no single one dominates the suggestions. */
+export async function getListeningSuggestions(
+	ctx: ProviderAuthCtx,
+	limit = LISTENING_SUGGESTION_COUNT,
+): Promise<ProviderTrack[]> {
+	const results = await getListeningTracks(await requireUserApi(ctx));
+
+	const lists = results
+		.filter(
+			(r): r is PromiseFulfilledResult<SpotifyApi.TrackObjectFull[]> =>
+				r.status === 'fulfilled',
+		)
+		.map((r) => r.value.filter((track) => track?.id && !track.is_local));
+	if (lists.length === 0) {
+		throw (results[0] as PromiseRejectedResult).reason;
+	}
+
+	const seen = new Set<string>();
+	const picked: ProviderTrack[] = [];
+	const longest = Math.max(...lists.map((list) => list.length));
+
+	for (let i = 0; i < longest && picked.length < limit; i++) {
+		for (const list of lists) {
+			const track = list[i];
+			if (!track || picked.length >= limit) continue;
+
+			const titleKey = `${cleanMusicMetadata(track.name).toLowerCase()}|${track.artists?.[0]?.name?.toLowerCase() ?? ''}`;
+			if (seen.has(track.id) || seen.has(titleKey)) continue;
+			seen.add(track.id);
+			seen.add(titleKey);
+			picked.push(toProviderTrack(track));
+		}
+	}
+
+	return picked;
+}
+
+export async function getLibraryPlaylists(
+	ctx: ProviderAuthCtx,
+): Promise<LibraryPlaylist[]> {
+	const user = await userAuthOrNull(ctx);
+	if (!user) throw new SpotifyNotConnectedError();
+
+	const playlists = await getCurrentUserPlaylists(user.api);
+	return playlists
+		.filter((playlist) => playlist?.id)
+		.map((playlist) => ({
+			id: playlist.id,
+			name: playlist.name,
+			imageUrl: playlist.images?.[0]?.url ?? null,
+			totalTracks: playlist.tracks?.total ?? null,
+			ownedByUser: playlist.owner?.id === user.spotifyUserId,
+		}));
 }
 
 export const spotifyProvider: MusicProvider = {

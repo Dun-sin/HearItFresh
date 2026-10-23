@@ -1,4 +1,4 @@
-import type { MusicProvider, ProviderName } from './types';
+import { PROVIDER_NAMES, type MusicProvider, type ProviderName } from './types';
 import { spotifyProvider } from './spotify';
 import { youtubeProvider } from './youtube';
 
@@ -12,5 +12,5 @@ export function getProvider(name: ProviderName): MusicProvider {
 }
 
 export function isProviderName(value: unknown): value is ProviderName {
-	return value === 'spotify' || value === 'youtube';
+	return PROVIDER_NAMES.includes(value as ProviderName);
 }

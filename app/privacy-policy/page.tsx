@@ -128,20 +128,29 @@ const PrivacyPolicyPage = () => {
 					<li>
 						<code>playlist-read-private</code>
 					</li>
+					<li>
+						<code>user-top-read</code>, <code>user-read-recently-played</code>{' '}
+						and <code>user-library-read</code>
+					</li>
 				</ul>
 				<p>We use these scopes solely to:</p>
 				<ul className='list-disc list-inside'>
 					<li>
-						Read the tracks in a Spotify playlist you paste into the app,
-						including your own private playlists, so they can be used as seeds
+						List your playlists and read their tracks, including private ones,
+						so you can pick seeds from them
+					</li>
+					<li>
+						Read your top tracks, recently played tracks and liked songs when
+						you ask us to suggest seed songs from your listening
 					</li>
 					<li>Create a new playlist on your connected Spotify account</li>
 					<li>Add tracks to and remove tracks from that playlist</li>
 				</ul>
 				<p>
-					We also store your Spotify user ID, so we can tell which playlists
-					belong to your account. We do not read your listening history, saved
-					library, followers, or email address.
+					Listening data is read only at the moment you ask for suggestions,
+					used to show you seed songs, and not stored. We also store your
+					Spotify user ID, so we can tell which playlists belong to your
+					account. We do not read your followers or email address.
 				</p>
 			</div>
 
@@ -266,7 +275,8 @@ const PrivacyPolicyPage = () => {
 						scope, used only for the playlist actions listed in section 2. We
 						store YouTube tokens only for signed-in users who choose to connect,
 						and never store tokens for guests. The same applies to Spotify,
-						where we request only the playlist scopes listed in section 2.
+						where we request only the playlist and listening scopes listed in
+						section 2.
 					</li>
 					<li>
 						<strong>Short credential lifetime.</strong> Google access tokens are

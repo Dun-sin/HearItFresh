@@ -3,14 +3,16 @@
 import React, {
 	ReactNode,
 	createContext,
+	useCallback,
 	useContext,
 	useEffect,
 	useMemo,
 	useState,
 } from 'react';
+import axios from 'axios';
 
 import type { GuestCredentials } from '../lib/clientUtils';
-import type { ProviderName } from '../lib/providers/types';
+import { PROVIDER_NAMES, type ProviderName } from '../lib/providers/types';
 
 const GUEST_MODE_KEY = 'hif_guest_mode';
 const GUEST_CREDENTIALS_KEY = 'hif_guest_credentials';
@@ -67,6 +69,8 @@ interface AuthContextProps {
 	) => void;
 	/** The guest's own credentials for a provider; always undefined once signed in. */
 	guestCredentialsFor: (provider: ProviderName) => GuestCredentials | undefined;
+	isProviderConnected: (provider: ProviderName) => boolean;
+	refreshConnection: (provider: ProviderName) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextProps | undefined>(undefined);
@@ -78,8 +82,32 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 	const [accessToken, setAccessTokenState] = useState<string | null>(null);
 	const [guestCredentials, setGuestCredentialsState] =
 		useState<GuestCredentialsMap>({});
+	const [storedConnections, setStoredConnections] = useState<
+		Partial<Record<ProviderName, boolean>>
+	>({});
 	const [isAuthInProgress, setAuthInProgress] = useState(false);
 	const [isAuthHydrated, setAuthHydrated] = useState(false);
+	const userId = user?.user_id;
+
+	const refreshConnection = useCallback(
+		async (provider: ProviderName) => {
+			if (!userId) return;
+			let connected = false;
+			try {
+				const { data } = await axios.get(`/api/${provider}/status`, {
+					params: { userId },
+				});
+				connected = Boolean(data.connected);
+			} catch {}
+			setStoredConnections((current) => ({ ...current, [provider]: connected }));
+		},
+		[userId],
+	);
+
+	useEffect(() => {
+		setStoredConnections({});
+		if (userId) PROVIDER_NAMES.forEach(refreshConnection);
+	}, [userId, refreshConnection]);
 
 	useEffect(() => {
 		try {
@@ -153,7 +181,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 		});
 	};
 	const guestCredentialsFor = (provider: ProviderName) =>
-		user?.user_id ? undefined : guestCredentials[provider];
+		userId ? undefined : guestCredentials[provider];
+	const isProviderConnected = (provider: ProviderName) =>
+		userId ? Boolean(storedConnections[provider]) : Boolean(guestCredentials[provider]);
 
 	const value = useMemo(
 		() => ({
@@ -173,6 +203,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 			guestCredentials,
 			setGuestCredentials,
 			guestCredentialsFor,
+			isProviderConnected,
+			refreshConnection,
 		}),
 		[
 			isLoggedIn,
@@ -182,6 +214,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 			user,
 			accessToken,
 			guestCredentials,
+			storedConnections,
+			refreshConnection,
 		],
 	);
 

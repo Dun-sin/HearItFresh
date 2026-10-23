@@ -67,6 +67,10 @@ const EDITION_KEYWORDS = [
 
 const SPOTIFY_PLAYLIST_TRACK_PAGE_SIZE = 100;
 const MAX_PLAYLIST_TRACKS_TO_FETCH = 500;
+
+const LISTENING_PAGE_SIZE = 50;
+const LIBRARY_PLAYLIST_PAGE_SIZE = 50;
+const MAX_LIBRARY_PLAYLISTS = 200;
 /**
  * Popularity is classified by Spotify follower count (see
  * `isPopularArtistByFollowers`), but Last.fm's similar-artist endpoint only
@@ -263,6 +267,46 @@ export async function getPlaylistDetails(
 	} catch (err) {
 		return err;
 	}
+}
+
+/** One list per listening signal; a signal that fails (e.g. a missing scope) is reported, not thrown. */
+export async function getListeningTracks(api: SpotifyWebApi) {
+	return Promise.allSettled([
+		retrySpotify('top tracks (short term)', () =>
+			api.getMyTopTracks({
+				time_range: 'short_term',
+				limit: LISTENING_PAGE_SIZE,
+			}),
+		).then(({ body }) => body.items),
+		retrySpotify('top tracks (medium term)', () =>
+			api.getMyTopTracks({
+				time_range: 'medium_term',
+				limit: LISTENING_PAGE_SIZE,
+			}),
+		).then(({ body }) => body.items),
+		retrySpotify('recently played', () =>
+			api.getMyRecentlyPlayedTracks({ limit: LISTENING_PAGE_SIZE }),
+		).then(({ body }) => body.items.map((item) => item.track)),
+		retrySpotify('saved tracks', () =>
+			api.getMySavedTracks({ limit: LISTENING_PAGE_SIZE }),
+		).then(({ body }) => body.items.map((item) => item.track)),
+	]);
+}
+
+export async function getCurrentUserPlaylists(api: SpotifyWebApi) {
+	const playlists: SpotifyApi.PlaylistObjectSimplified[] = [];
+	for (
+		let offset = 0;
+		offset < MAX_LIBRARY_PLAYLISTS;
+		offset += LIBRARY_PLAYLIST_PAGE_SIZE
+	) {
+		const { body } = await retrySpotify(`my playlists@${offset}`, () =>
+			api.getUserPlaylists({ limit: LIBRARY_PLAYLIST_PAGE_SIZE, offset }),
+		);
+		playlists.push(...body.items);
+		if (!body.next) break;
+	}
+	return playlists;
 }
 
 export async function getPlaylistOwnerId(

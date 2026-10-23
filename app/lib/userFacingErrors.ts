@@ -11,8 +11,20 @@ export const YOUTUBE_QUOTA_EXHAUSTED_ERROR =
 
 export const NO_SEEDS_OR_THEMES_ERROR = `Pick ${MIN_SEEDS} to ${MAX_SEEDS} seed songs or switch off at least one theme to build an artist playlist.`;
 
+export const SPOTIFY_RECONNECT_REQUIRED_ERROR =
+	'Reconnect your Spotify account in Settings to use your listening history and playlists.';
+
+export const SPOTIFY_NO_LISTENING_HISTORY_ERROR =
+	"There isn't enough listening history on your Spotify account yet. Pick one of your playlists instead.";
+
+export const SPOTIFY_RATE_LIMITED_ERROR =
+	'Spotify is busy right now. Please try again in a minute.';
+
 const USER_FACING_ERRORS = new Set<string>([
 	SPOTIFY_APP_ACCOUNT_UNAVAILABLE_ERROR,
+	SPOTIFY_RECONNECT_REQUIRED_ERROR,
+	SPOTIFY_NO_LISTENING_HISTORY_ERROR,
+	SPOTIFY_RATE_LIMITED_ERROR,
 	SPOTIFY_PUBLIC_PLAYLIST_ERROR,
 	YOUTUBE_QUOTA_EXHAUSTED_ERROR,
 	NO_SEEDS_OR_THEMES_ERROR,

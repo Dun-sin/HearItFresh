@@ -8,6 +8,8 @@ import { useLoading } from '@/app/context/loadingContext';
 import { useOptions } from '@/app/context/optionsContext';
 import { useSeedSongs } from '@/app/context/seedSongsContext';
 import { SEED_ROLES, type SeedRole } from '@/app/lib/seedRoles';
+import useSeedSource from '@/app/hooks/useSeedSource';
+import { LibraryPlaylists, ListeningSource, SeedSourceTabs } from './SeedSources';
 
 const UNSELECTED_CLASS =
 	'border-gray dark:border-opacity-30 border-opacity-30 hover:border-brand hover:border-opacity-50';
@@ -42,9 +44,10 @@ const SEED_ROLE_UI: Record<
 const PlaylistInput = () => {
 	const { loading } = useLoading();
 	const { errorMessages } = useGeneralState();
-	const { spotifyPlaylist, setPlaylistLink } = useInput();
+	const { spotifyPlaylist, playlistLink, setPlaylistLink } = useInput();
 	const { selectedArtist } = useOptions();
 	const isArtistMode = Boolean(selectedArtist);
+	const { spotifyConnected, source, setSeedSource } = useSeedSource();
 
 	const {
 		extractedSongs,
@@ -60,18 +63,49 @@ const PlaylistInput = () => {
 		if (spotifyPlaylist && spotifyPlaylist.current) {
 			spotifyPlaylist.current.disabled = loading;
 		}
-	}, [loading, spotifyPlaylist]);
+	}, [loading, spotifyPlaylist, source]);
+
+	const optionalTag = isArtistMode && (
+		<span className='text-gray font-normal'> (optional)</span>
+	);
+
+	const linkInput = (
+		<>
+			<input
+				type='text'
+				name='spotifyPlaylist'
+				className='h-8 rounded p-2 outline-none border-2 focus:border-brand w-full text-darkest'
+				ref={spotifyPlaylist}
+				defaultValue={playlistLink}
+				onChange={(e) => setPlaylistLink(e.target.value)}
+				placeholder='e.g. https://open.spotify.com/playlist/3d4… or https://music.youtube.com/playlist?list=34…'
+				aria-label='playlistLink'
+			/>
+			{errorMessages.notCorrectSpotifyLink === true && (
+				<p className='text-fsm text-red-500'>
+					Not a correct Spotify or YouTube Music playlist link
+				</p>
+			)}
+		</>
+	);
 
 	return (
 		<div className='flex flex-col w-full gap-4'>
-			<label htmlFor='spotifyPlaylist' className={`flex flex-col w-full`}>
-				<span className={`w-full`}>
-					<span className={`w-full flex items-center gap-2`}>
-						<h2 className={`text-fmd md:text-fsm`}>
-							Enter a Spotify or YouTube Music Playlist Link
-							{isArtistMode && (
-								<span className='text-gray font-normal'> (optional)</span>
-							)}
+			{spotifyConnected ? (
+				<div className='flex flex-col w-full gap-3'>
+					<h2 className='text-fmd md:text-fsm'>
+						Choose your seed songs{optionalTag}
+					</h2>
+					<SeedSourceTabs source={source} onChange={setSeedSource} />
+					{source === 'listening' && <ListeningSource />}
+					{source === 'library' && <LibraryPlaylists />}
+					{source === 'link' && linkInput}
+				</div>
+			) : (
+				<label htmlFor='spotifyPlaylist' className='flex flex-col w-full gap-1'>
+					<span className='w-full flex items-center gap-2'>
+						<h2 className='text-fmd md:text-fsm'>
+							Enter a Spotify or YouTube Music Playlist Link{optionalTag}
 						</h2>
 						<span
 							className='relative flex items-center group cursor-help'
@@ -92,24 +126,8 @@ const PlaylistInput = () => {
 							</span>
 						</span>
 					</span>
-					<h3 className='dark:text-gray text-dark text-fsm md:text-fxs'>
-						e.g https://open.spotify.com/playlist/3d4.. or
-						https://music.youtube.com/playlist?list=34..
-					</h3>
-					<input
-						type='text'
-						name='spotifyPlaylist'
-						className='h-8 rounded p-2 outline-none border-2 focus:border-brand w-full text-darkest'
-						ref={spotifyPlaylist}
-						onChange={(e) => setPlaylistLink(e.target.value)}
-						aria-label='playlistLink'
-					/>
-				</span>
-			</label>
-			{errorMessages.notCorrectSpotifyLink === true && (
-				<p className='text-fsm text-red-500'>
-					Not a correct Spotify or YouTube Music playlist link
-				</p>
+					{linkInput}
+				</label>
 			)}
 
 			{extractedSongs.length > 0 && (

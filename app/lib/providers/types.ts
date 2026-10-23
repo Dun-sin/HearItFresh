@@ -1,6 +1,7 @@
 import type { Song } from '../../generated/prisma';
 
-export type ProviderName = 'spotify' | 'youtube';
+export const PROVIDER_NAMES = ['spotify', 'youtube'] as const;
+export type ProviderName = (typeof PROVIDER_NAMES)[number];
 
 export type GuestCredentials = {
 	accessToken: string;
