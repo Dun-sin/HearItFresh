@@ -1,9 +1,18 @@
 import prisma from '@/app/lib/prisma';
 import {
+	extractRunErrorMessage,
 	getInngestRunStatus,
 	getCurrentRunForEvent,
 	normalizeRun,
+	type InngestRun,
 } from '@/app/lib/inngest';
+import { isUserFacingError } from '@/app/lib/userFacingErrors';
+
+const userFacingError = (status: string | null, raw: InngestRun) => {
+	if (status !== 'Failed') return undefined;
+	const message = extractRunErrorMessage(raw);
+	return isUserFacingError(message) ? message : undefined;
+};
 import { formatPlaylistOutput } from '@/app/lib/helpers';
 
 export async function GET(req: Request) {
@@ -17,13 +26,14 @@ export async function GET(req: Request) {
 	if (runId && !generatedPlaylistId) {
 		try {
 			const run = await getInngestRunStatus(runId);
-			const { status, output, runId: resolvedRunId } = normalizeRun(run);
+			const { status, output, runId: resolvedRunId, raw } = normalizeRun(run);
 
 			return Response.json({
 				status,
 				output,
 				runId: resolvedRunId ?? runId,
 				lastPlaylist: output,
+				errorMessage: userFacingError(status, raw),
 			});
 		} catch (error) {
 			console.error('[playlist/status] run lookup failed', error);
@@ -39,13 +49,14 @@ export async function GET(req: Request) {
 	if (eventId && !generatedPlaylistId) {
 		try {
 			const run = await getCurrentRunForEvent(eventId);
-			const { status, output, runId: resolvedRunId } = normalizeRun(run);
+			const { status, output, runId: resolvedRunId, raw } = normalizeRun(run);
 
 			return Response.json({
 				status: status ?? 'Pending',
 				output,
 				runId: resolvedRunId ?? null,
 				lastPlaylist: output,
+				errorMessage: userFacingError(status, raw),
 			});
 		} catch (error) {
 			console.error('[playlist/status] guest lookup failed', error);
@@ -73,7 +84,7 @@ export async function GET(req: Request) {
 
 	if (record.inngestRunId) {
 		const run = await getInngestRunStatus(record.inngestRunId);
-		const { status, output } = normalizeRun(run);
+		const { status, output, raw } = normalizeRun(run);
 		const persistedOutput = formatPlaylistOutput(record);
 
 		return Response.json({
@@ -81,6 +92,7 @@ export async function GET(req: Request) {
 			output,
 			runId: record.inngestRunId,
 			lastPlaylist: persistedOutput,
+			errorMessage: userFacingError(status, raw),
 		});
 	}
 

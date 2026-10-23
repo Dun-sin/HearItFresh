@@ -2,15 +2,37 @@
 
 import { useAuth } from '@/app/context/authContext';
 
-import ConnectYoutube from '../ConnectYoutube';
 import Modal from '../Modal';
+import ConnectionRow from './ConnectionRow';
 
 const Settings = ({ onClose }: { onClose: () => void }) => {
 	const { isGuest, logOut, exitGuestMode } = useAuth();
 
 	return (
 		<Modal title='Settings' onClose={onClose} className='gap-4 overflow-y-auto'>
-			<ConnectYoutube />
+			<div>
+				<h3 className='text-sm font-semibold uppercase tracking-wide opacity-60'>
+					Connections
+				</h3>
+				<div className='divide-y divide-gray/40'>
+					<ConnectionRow
+						provider='spotify'
+						name='Spotify'
+						disconnectedStatus="Optional — otherwise playlists are made on HearItFresh's account"
+					/>
+					<ConnectionRow
+						provider='youtube'
+						name='YouTube Music'
+						disconnectedStatus='Required for YouTube Music playlists'
+					/>
+				</div>
+				{isGuest && (
+					<p className='text-xs text-slate-400'>
+						As a guest, connections last until you close this tab. Sign in to
+						keep them.
+					</p>
+				)}
+			</div>
 
 			<div className='border-t border-gray/40 pt-4'>
 				<button

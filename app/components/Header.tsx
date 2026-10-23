@@ -3,9 +3,11 @@
 import { Icon } from '@iconify/react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { toast } from 'react-toastify';
 
 import { useAuth } from '../context/authContext';
+import { consumeConnectRedirect } from '../lib/clientUtils';
 
 import { useTheme } from '../context/themeContext';
 
@@ -19,8 +21,26 @@ const Header = () => {
 		user,
 
 		exitGuestMode,
+		setGuestCredentials,
 	} = useAuth();
 	const [showSettings, setShowSettings] = useState(false);
+
+	useEffect(() => {
+		const result = consumeConnectRedirect('spotify');
+		if (!result) return;
+
+		if (result.status !== 'connected') {
+			console.error('[Spotify connect] failed:', result.reason);
+			toast.error(
+				`Spotify connection failed${result.reason ? `: ${result.reason}` : ''}. Playlists will keep being created on HearItFresh's account.`,
+			);
+			return;
+		}
+
+		if (result.guestCredentials) setGuestCredentials('spotify', result.guestCredentials);
+		toast.success('Spotify connected. New playlists will be created in your library.');
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
 
 	return (
 		<section className={`flex items-center justify-between px-6 w-full`}>

@@ -581,34 +581,47 @@ export async function getUserGeneratedSongIds(
 	}
 }
 
-export async function findYoutubeConnection(userId: string) {
-	return prisma.youtubeConnection.findUnique({ where: { userId } });
+export async function findConnection(userId: string, provider: ProviderName) {
+	return prisma.providerConnection.findUnique({
+		where: { userId_provider: { userId, provider } },
+	});
 }
 
-export async function saveYoutubeConnection(params: {
+export async function saveConnection(params: {
 	userId: string;
+	provider: ProviderName;
+	providerAccountId?: string | null;
 	accessToken: string;
 	refreshToken: string;
 	expiresAt: Date;
 	scope?: string | null;
 }) {
-	const { userId, ...data } = params;
-	return prisma.youtubeConnection.upsert({
-		where: { userId },
-		create: { userId, ...data, scope: data.scope ?? null },
-		update: { ...data, scope: data.scope ?? null },
+	const { userId, provider, ...rest } = params;
+	const data = {
+		...rest,
+		providerAccountId: rest.providerAccountId ?? null,
+		scope: rest.scope ?? null,
+	};
+	return prisma.providerConnection.upsert({
+		where: { userId_provider: { userId, provider } },
+		create: { userId, provider, ...data },
+		update: data,
 	});
 }
 
-export async function updateYoutubeConnectionTokens(
+export async function updateConnectionTokens(
 	userId: string,
+	provider: ProviderName,
 	data: { accessToken: string; refreshToken: string; expiresAt: Date },
 ) {
-	return prisma.youtubeConnection.update({ where: { userId }, data });
+	return prisma.providerConnection.update({
+		where: { userId_provider: { userId, provider } },
+		data,
+	});
 }
 
-export async function removeYoutubeConnection(userId: string) {
-	await prisma.youtubeConnection.deleteMany({ where: { userId } });
+export async function removeConnection(userId: string, provider: ProviderName) {
+	await prisma.providerConnection.deleteMany({ where: { userId, provider } });
 }
 
 export async function addGeneratedSongsForUser(

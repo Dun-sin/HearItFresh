@@ -20,16 +20,14 @@ export const YoutubeChannelProvider = ({
 }: {
 	children: ReactNode;
 }) => {
-	const { user, youtubeGuestCredentials } = useAuth();
+	const { user, guestCredentialsFor } = useAuth();
 	const [isPromptOpen, setIsPromptOpen] = useState(false);
 
 	const ensureYoutubeChannel = async () => {
 		const hasChannel = await axios
 			.post('/api/youtube/channel', {
 				userId: user?.user_id,
-				youtubeGuestCredentials: user?.user_id
-					? undefined
-					: youtubeGuestCredentials,
+				guestCredentials: guestCredentialsFor('youtube'),
 			})
 			.then(({ data }) => data.hasChannel !== false)
 			.catch(() => true);

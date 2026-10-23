@@ -3,8 +3,7 @@
 import { formatApiError } from '../utils';
 import type { GenerationOptions } from '@/app/types';
 import type { ProviderAuthCtx, ProviderName } from '../providers/types';
-import { setAccessToken } from '../spotifyApi';
-import { getDummyAccessToken } from '../spotify-dummy-auth';
+import { ensureCatalogAuth } from '../spotifyApi';
 import {
 	PLAYLIST_SIZE,
 	createAbortGuard,
@@ -25,15 +24,14 @@ export async function generateSeedPlaylist(
 	userId?: string,
 	provider: ProviderName = 'spotify',
 	signal?: AbortSignal,
-	youtubeGuestCredentials?: ProviderAuthCtx['youtubeGuestCredentials'],
+	guestCredentials?: ProviderAuthCtx['guestCredentials'],
 ): Promise<GenerationResult> {
-	const authCtx: ProviderAuthCtx = { userId, youtubeGuestCredentials };
+	const authCtx: ProviderAuthCtx = { userId, guestCredentials };
 	const throwIfAborted = createAbortGuard(signal);
 
 	try {
 		throwIfAborted();
-		const token = await getDummyAccessToken();
-		setAccessToken(token);
+		await ensureCatalogAuth();
 		console.log(`Generating seed playlist (provider=${provider})...`);
 
 		const prepared = await prepareSeedEmbeddings(

@@ -2,15 +2,17 @@ import type { Song } from '../../generated/prisma';
 
 export type ProviderName = 'spotify' | 'youtube';
 
-export type YoutubeGuestCredentials = {
+export type GuestCredentials = {
 	accessToken: string;
+	/** Encrypted by the server before it reaches the browser. */
 	refreshToken: string;
 	expiresAt: string;
+	providerAccountId?: string;
 };
 
 export type ProviderAuthCtx = {
 	userId?: string | null;
-	youtubeGuestCredentials?: YoutubeGuestCredentials | null;
+	guestCredentials?: GuestCredentials | null;
 };
 
 export type ProviderTrackRef = { provider: ProviderName; externalId: string };
@@ -28,6 +30,8 @@ export type ProviderPlaylist = {
 	externalId: string;
 	link: string;
 	name: string;
+	ownedByUser?: boolean;
+	userAccountFailed?: boolean;
 };
 
 export interface MusicProvider {

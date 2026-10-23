@@ -4,8 +4,8 @@ import {
 	formatPlaylistTracks,
 	getPlaylistTracks,
 	isSpotifyPlaylistPermissionError,
-	SPOTIFY_PUBLIC_PLAYLIST_ERROR,
 } from '../lib/helpers';
+import { SPOTIFY_PUBLIC_PLAYLIST_ERROR } from '../lib/userFacingErrors';
 import { SeedTrackHistory, playlistSongDetails } from '../types';
 import type { ProviderName } from '../lib/providers/types';
 import { isSeedRole } from '../lib/seedRoles';

@@ -5,9 +5,14 @@ import {
 	getArtistDiscographyTracks as spotifyGetArtistDiscography,
 	getPlaylistDetails as spotifyGetPlaylistDetails,
 	getAllTracksInAPlaylist,
+	getPlaylistOwnerId,
 } from '../../spotify';
-import spotifyApi, { setAccessToken } from '../../spotifyApi';
-import { getDummyAccessToken } from '../../spotify-dummy-auth';
+import type SpotifyWebApi from 'spotify-web-api-node';
+import spotifyApi, { ensureCatalogAuth } from '../../spotifyApi';
+import { getDummyApi } from '../../spotify-dummy-auth';
+import { spotifyErrors } from '../../retry';
+import { formatApiError } from '../../utils';
+import { dropSpotifyConnection, resolveSpotifyUserAuth } from './auth';
 import type {
 	MusicProvider,
 	ProviderAuthCtx,
@@ -24,47 +29,125 @@ const stripPlaylistPrefix = (uri: string) =>
 		? uri.slice(SPOTIFY_PLAYLIST_URI_PREFIX.length)
 		: uri;
 
+export const isAuthRejection = (err: unknown) => {
+	const status = spotifyErrors.status(err);
+	return status === 401 || status === 403;
+};
+
 async function ensureAuth(): Promise<void> {
-	const token = await getDummyAccessToken();
-	setAccessToken(token);
+	await ensureCatalogAuth();
+}
+
+async function catalogApi(): Promise<SpotifyWebApi> {
+	await ensureCatalogAuth();
+	return spotifyApi;
+}
+
+async function userAuthOrNull(ctx: ProviderAuthCtx) {
+	const resolved = await resolveSpotifyUserAuth(ctx);
+	return resolved.status === 'ok' ? resolved.auth : null;
+}
+
+/** Playlists made before the user connected belong to the dummy account, so writes follow the owner. */
+async function apiForPlaylist(
+	playlistId: string,
+	ctx: ProviderAuthCtx,
+): Promise<SpotifyWebApi> {
+	const user = await userAuthOrNull(ctx);
+	if (!user) return getDummyApi();
+
+	let ownerId: string | null = null;
+	try {
+		ownerId = await getPlaylistOwnerId(playlistId, user.api);
+	} catch (err) {
+		if (!isAuthRejection(err)) throw err;
+	}
+
+	return ownerId === user.spotifyUserId ? user.api : getDummyApi();
 }
 
 async function createPlaylist(
 	name: string,
 	description: string,
-	_ctx: ProviderAuthCtx,
+	ctx: ProviderAuthCtx,
 ): Promise<ProviderPlaylist | { isError: true; err: unknown }> {
-	await ensureAuth();
-	const res = await createPlayList(name, description);
-	if ('isError' in res) return { isError: true, err: res.err };
-	return {
+	const toPlaylist = (
+		res: { id: string; link: string; name: string },
+		ownedByUser: boolean,
+		userAccountFailed = false,
+	): ProviderPlaylist => ({
 		provider: 'spotify',
 		externalId: stripPlaylistPrefix(res.id),
 		link: res.link,
 		name: res.name,
-	};
+		ownedByUser,
+		...(userAccountFailed ? { userAccountFailed } : {}),
+	});
+
+	const resolved = await resolveSpotifyUserAuth(ctx);
+	let userAccountFailed = resolved.status === 'failed';
+
+	if (resolved.status === 'ok') {
+		const res = await createPlayList(name, description, undefined, resolved.auth.api);
+		if (!('isError' in res)) return toPlaylist(res, true);
+		if (!isAuthRejection(res.err)) return { isError: true, err: res.err };
+
+		console.warn(
+			'[spotify] user token rejected while creating a playlist; falling back to the app account',
+		);
+		await dropSpotifyConnection(ctx);
+		userAccountFailed = true;
+	}
+
+	let dummyApi: SpotifyWebApi;
+	try {
+		dummyApi = await getDummyApi();
+	} catch (err) {
+		return { isError: true, err };
+	}
+
+	const res = await createPlayList(name, description, undefined, dummyApi);
+	if ('isError' in res) return { isError: true, err: res.err };
+	return toPlaylist(res, false, userAccountFailed);
 }
 
 async function addTracksToPlaylist(
 	tracks: ProviderTrackRef[],
 	playlistExternalId: string,
-	_ctx: ProviderAuthCtx,
+	ctx: ProviderAuthCtx,
 ): Promise<void> {
-	await ensureAuth();
+	const api = await apiForPlaylist(playlistExternalId, ctx);
 	const uris = tracks.map((t) => `${SPOTIFY_TRACK_URI_PREFIX}${t.externalId}`);
-	await addTracksToPlayList(uris, playlistExternalId);
+	await addTracksToPlayList(uris, playlistExternalId, api);
 }
 
 async function removeTracksFromPlaylist(
 	tracks: ProviderTrackRef[],
 	playlistExternalId: string,
-	_ctx: ProviderAuthCtx,
+	ctx: ProviderAuthCtx,
 ): Promise<void> {
-	await ensureAuth();
+	const api = await apiForPlaylist(playlistExternalId, ctx);
 	const uris = tracks.map((t) => ({
 		uri: `${SPOTIFY_TRACK_URI_PREFIX}${t.externalId}`,
 	}));
-	await removeTracksFromPlaylists(playlistExternalId, uris);
+	await removeTracksFromPlaylists(playlistExternalId, uris, api);
+}
+
+export async function discardUnwritableUserPlaylist(
+	playlistId: string,
+	ctx: ProviderAuthCtx,
+): Promise<void> {
+	const user = await userAuthOrNull(ctx);
+	if (user) {
+		try {
+			await user.api.unfollowPlaylist(playlistId);
+		} catch (err) {
+			console.warn(
+				`[spotify] couldn't remove unwritable playlist ${playlistId}: ${formatApiError(err)}`,
+			);
+		}
+	}
+	await dropSpotifyConnection(ctx);
 }
 
 async function searchArtist(
@@ -99,14 +182,21 @@ async function getArtistDiscographyTracks(
 	}));
 }
 
+const isPlaylistDetails = (details: any) =>
+	Boolean(details) && typeof details === 'object' && !('message' in details);
+
 async function getPlaylistDetails(
 	externalId: string,
-	_ctx?: ProviderAuthCtx,
+	ctx?: ProviderAuthCtx,
 ) {
-	await ensureAuth();
-	const details: any = await spotifyGetPlaylistDetails(externalId);
-	if (!details || typeof details !== 'object' || 'message' in details)
-		return null;
+	const user = await userAuthOrNull(ctx ?? {});
+	let details: any = user
+		? await spotifyGetPlaylistDetails(externalId, user.api)
+		: null;
+	if (!isPlaylistDetails(details)) {
+		details = await spotifyGetPlaylistDetails(externalId, await catalogApi());
+	}
+	if (!isPlaylistDetails(details)) return null;
 	return {
 		id: externalId,
 		name: details.name,
@@ -117,11 +207,16 @@ async function getPlaylistDetails(
 
 async function getAllTracksInPlaylist(
 	externalId: string,
-	_ctx?: ProviderAuthCtx,
+	ctx?: ProviderAuthCtx,
 ): Promise<ProviderTrack[]> {
-	await ensureAuth();
-	const items = await getAllTracksInAPlaylist(externalId);
-	if (!Array.isArray(items)) return [];
+	const user = await userAuthOrNull(ctx ?? {});
+	let items = user
+		? await getAllTracksInAPlaylist(externalId, user.api)
+		: null;
+	if (!Array.isArray(items)) {
+		items = await getAllTracksInAPlaylist(externalId, await catalogApi());
+	}
+	if (!Array.isArray(items)) throw items;
 	return items
 		.map((item: any) => item?.track)
 		.filter(Boolean)

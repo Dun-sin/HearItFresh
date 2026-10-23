@@ -4,8 +4,7 @@ import { isThemeSlug, type ThemeFilters } from '../themes/slugs';
 import { isSeedRole } from '../seedRoles';
 import { MAX_SEEDS, MIN_SEEDS } from '../seedLimits';
 import type { SeedInput } from './shared';
-
-export const NO_SEEDS_OR_THEMES_ERROR = `Pick ${MIN_SEEDS} to ${MAX_SEEDS} seed songs or switch off at least one theme to build an artist playlist.`;
+import { NO_SEEDS_OR_THEMES_ERROR } from '../userFacingErrors';
 
 export type GenerationRequest = {
 	seeds: SeedInput[];

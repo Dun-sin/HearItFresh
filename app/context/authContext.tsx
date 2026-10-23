@@ -9,29 +9,29 @@ import React, {
 	useState,
 } from 'react';
 
-import type { YoutubeGuestCredentials } from '../lib/clientUtils';
+import type { GuestCredentials } from '../lib/clientUtils';
+import type { ProviderName } from '../lib/providers/types';
 
 const GUEST_MODE_KEY = 'hif_guest_mode';
-const YOUTUBE_GUEST_CREDENTIALS_KEY = 'hif_youtube_guest_credentials';
+const GUEST_CREDENTIALS_KEY = 'hif_guest_credentials';
 
-const readYoutubeGuestCredentials = (): YoutubeGuestCredentials | null => {
+export type GuestCredentialsMap = Partial<Record<ProviderName, GuestCredentials>>;
+
+const readGuestCredentials = (): GuestCredentialsMap => {
 	try {
-		const raw = sessionStorage.getItem(YOUTUBE_GUEST_CREDENTIALS_KEY);
-		return raw ? (JSON.parse(raw) as YoutubeGuestCredentials) : null;
+		const raw = sessionStorage.getItem(GUEST_CREDENTIALS_KEY);
+		return raw ? (JSON.parse(raw) as GuestCredentialsMap) : {};
 	} catch {
-		return null;
+		return {};
 	}
 };
 
-const writeYoutubeGuestCredentials = (creds: YoutubeGuestCredentials | null) => {
+const writeGuestCredentials = (value: GuestCredentialsMap) => {
 	try {
-		if (creds) {
-			sessionStorage.setItem(
-				YOUTUBE_GUEST_CREDENTIALS_KEY,
-				JSON.stringify(creds),
-			);
+		if (Object.keys(value).length > 0) {
+			sessionStorage.setItem(GUEST_CREDENTIALS_KEY, JSON.stringify(value));
 		} else {
-			sessionStorage.removeItem(YOUTUBE_GUEST_CREDENTIALS_KEY);
+			sessionStorage.removeItem(GUEST_CREDENTIALS_KEY);
 		}
 	} catch {}
 };
@@ -60,8 +60,13 @@ interface AuthContextProps {
 	authInProgress: (state: boolean) => void;
 	setUserData: (data: User | null) => void;
 	setAccessToken: (token: string | null) => void;
-	youtubeGuestCredentials: YoutubeGuestCredentials | null;
-	setYoutubeGuestCredentials: (creds: YoutubeGuestCredentials | null) => void;
+	guestCredentials: GuestCredentialsMap;
+	setGuestCredentials: (
+		provider: ProviderName,
+		creds: GuestCredentials | null,
+	) => void;
+	/** The guest's own credentials for a provider; always undefined once signed in. */
+	guestCredentialsFor: (provider: ProviderName) => GuestCredentials | undefined;
 }
 
 const AuthContext = createContext<AuthContextProps | undefined>(undefined);
@@ -71,8 +76,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 	const [isGuest, setIsGuest] = useState(false);
 	const [user, setUser] = useState<User | null>(null);
 	const [accessToken, setAccessTokenState] = useState<string | null>(null);
-	const [youtubeGuestCredentials, setYoutubeGuestCredentialsState] =
-		useState<YoutubeGuestCredentials | null>(null);
+	const [guestCredentials, setGuestCredentialsState] =
+		useState<GuestCredentialsMap>({});
 	const [isAuthInProgress, setAuthInProgress] = useState(false);
 	const [isAuthHydrated, setAuthHydrated] = useState(false);
 
@@ -83,16 +88,21 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 			// Storage can be unavailable (private mode / blocked cookies) — the
 			// guest just re-picks "continue without logging in" in that case.
 		}
-		setYoutubeGuestCredentialsState(readYoutubeGuestCredentials());
+		setGuestCredentialsState(readGuestCredentials());
 		setAuthHydrated(true);
 	}, []);
+
+	const clearGuestCredentials = () => {
+		writeGuestCredentials({});
+		setGuestCredentialsState({});
+	};
 
 	const logOut = () => {
 		setLoggedIn(false);
 		setIsGuest(false);
 		setAuthInProgress(false);
 		setAccessTokenState(null);
-		setYoutubeGuestCredentials(null);
+		clearGuestCredentials();
 		localStorage.clear();
 	};
 
@@ -100,7 +110,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 		setIsGuest(false);
 		setLoggedIn(true);
 		setAuthInProgress(false);
-		setYoutubeGuestCredentials(null);
+		clearGuestCredentials();
 		try {
 			localStorage.removeItem(GUEST_MODE_KEY);
 		} catch {}
@@ -130,10 +140,20 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
 	const setUserData = (data: User | null) => setUser(data);
 	const setAccessToken = (token: string | null) => setAccessTokenState(token);
-	const setYoutubeGuestCredentials = (creds: YoutubeGuestCredentials | null) => {
-		writeYoutubeGuestCredentials(creds);
-		setYoutubeGuestCredentialsState(creds);
+	const setGuestCredentials = (
+		provider: ProviderName,
+		creds: GuestCredentials | null,
+	) => {
+		setGuestCredentialsState((current) => {
+			const next = { ...current };
+			if (creds) next[provider] = creds;
+			else delete next[provider];
+			writeGuestCredentials(next);
+			return next;
+		});
 	};
+	const guestCredentialsFor = (provider: ProviderName) =>
+		user?.user_id ? undefined : guestCredentials[provider];
 
 	const value = useMemo(
 		() => ({
@@ -150,8 +170,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 			authInProgress,
 			setUserData,
 			setAccessToken,
-			youtubeGuestCredentials,
-			setYoutubeGuestCredentials,
+			guestCredentials,
+			setGuestCredentials,
+			guestCredentialsFor,
 		}),
 		[
 			isLoggedIn,
@@ -160,7 +181,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 			isAuthInProgress,
 			user,
 			accessToken,
-			youtubeGuestCredentials,
+			guestCredentials,
 		],
 	);
 

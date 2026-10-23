@@ -1,0 +1,144 @@
+import { NextResponse } from 'next/server';
+
+import { decrypt, encrypt } from '../utils';
+import {
+	deleteConnection,
+	describeOAuthError,
+	exchangeCode,
+	expiresAtFrom,
+	isConnected,
+	revokeQuietly,
+	storeConnection,
+	type ProviderOAuth,
+} from './connections';
+import { signOAuthState, verifyOAuthState } from './oauthState';
+import { spotifyOAuth } from './spotify/auth';
+import { youtubeOAuth } from './youtube/auth';
+import type { ProviderName } from './types';
+
+const providerOAuth: Record<ProviderName, ProviderOAuth> = {
+	spotify: spotifyOAuth,
+	youtube: youtubeOAuth,
+};
+
+const callbackUrl = (origin: string, provider: ProviderName) =>
+	`${origin}/api/${provider}/callback`;
+
+export const connectRoute = (provider: ProviderName) => async (req: Request) => {
+	const url = new URL(req.url);
+	const state = signOAuthState(url.searchParams.get('userId'));
+	return NextResponse.redirect(
+		providerOAuth[provider].authorizeUrl(callbackUrl(url.origin, provider), state),
+	);
+};
+
+export const callbackRoute = (provider: ProviderName) => async (req: Request) => {
+	const oauth = providerOAuth[provider];
+	const url = new URL(req.url);
+	const { origin } = url;
+	const code = url.searchParams.get('code');
+	const rawState = url.searchParams.get('state');
+	const providerError = url.searchParams.get('error');
+
+	const fail = (reason: string) => {
+		console.error(`[${provider}/callback] error: ${reason}`);
+		return NextResponse.redirect(
+			`${origin}/?${provider}=error&reason=${encodeURIComponent(reason)}`,
+		);
+	};
+
+	if (providerError) return fail(`${oauth.label} returned error=${providerError}`);
+
+	const state = rawState ? verifyOAuthState(rawState) : { ok: false as const };
+	if (!state.ok) {
+		return fail(rawState ? 'state signature invalid or expired' : 'missing state param');
+	}
+	if (!code) return fail('missing code param');
+
+	let tokens: Awaited<ReturnType<typeof exchangeCode>>;
+	try {
+		tokens = await exchangeCode(oauth, code, callbackUrl(origin, provider));
+	} catch (error) {
+		return fail(`token exchange failed (${describeOAuthError(error)})`);
+	}
+
+	const { refreshToken } = tokens;
+	if (!refreshToken) return fail(`${oauth.label} did not return a refresh token`);
+
+	let providerAccountId: string | null = null;
+	if (oauth.fetchAccountId) {
+		try {
+			providerAccountId = await oauth.fetchAccountId(tokens.accessToken);
+		} catch (error) {
+			return fail(`couldn't read your account (${describeOAuthError(error)})`);
+		}
+	}
+
+	const query = new URLSearchParams({
+		[provider]: 'connected',
+		...(oauth.connectedParams ? await oauth.connectedParams(tokens.accessToken) : {}),
+	});
+
+	if (state.userId) {
+		try {
+			await storeConnection(oauth, {
+				userId: state.userId,
+				tokens: { ...tokens, refreshToken },
+				providerAccountId,
+			});
+		} catch (error: any) {
+			return fail(`couldn't save the connection (${error?.message ?? 'unknown error'})`);
+		}
+		return NextResponse.redirect(`${origin}/?${query}`);
+	}
+
+	const fragment = new URLSearchParams({
+		at: tokens.accessToken,
+		rt: encrypt(refreshToken),
+		exp: expiresAtFrom(tokens.expiresIn).toISOString(),
+		...(providerAccountId ? { aid: providerAccountId } : {}),
+	});
+	return NextResponse.redirect(`${origin}/?${query}#${fragment}`);
+};
+
+export const statusRoute = (provider: ProviderName) => async (req: Request) => {
+	const userId = new URL(req.url).searchParams.get('userId');
+	if (!userId) return NextResponse.json({ connected: false });
+
+	try {
+		return NextResponse.json({ connected: await isConnected(provider, userId) });
+	} catch (error: any) {
+		console.error(`[${provider}/status] lookup failed:`, error?.message);
+		return NextResponse.json(
+			{ error: 'Failed to check connection' },
+			{ status: 500 },
+		);
+	}
+};
+
+export const disconnectRoute = (provider: ProviderName) => async (req: Request) => {
+	let body: any;
+	try {
+		body = await req.json();
+	} catch {
+		return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
+	}
+
+	const oauth = providerOAuth[provider];
+	try {
+		if (body?.userId) {
+			await deleteConnection(oauth, body.userId);
+		} else if (body?.guestRefreshToken) {
+			await revokeQuietly(oauth, decrypt(body.guestRefreshToken));
+		} else {
+			return NextResponse.json(
+				{ error: 'userId or guestRefreshToken is required' },
+				{ status: 400 },
+			);
+		}
+		return NextResponse.json({ ok: true });
+	} catch (error: any) {
+		console.error(`[${provider}/disconnect] failed:`, error?.message);
+		return NextResponse.json({ error: 'Failed to disconnect' }, { status: 500 });
+	}
+};

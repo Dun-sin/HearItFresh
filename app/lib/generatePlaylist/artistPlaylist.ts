@@ -6,8 +6,7 @@ import type { ProviderAuthCtx, ProviderName } from '../providers/types';
 import type { GenerationOptions } from '@/app/types';
 
 import pLimit from 'p-limit';
-import { setAccessToken } from '../spotifyApi';
-import { getDummyAccessToken } from '../spotify-dummy-auth';
+import { ensureCatalogAuth } from '../spotifyApi';
 import {
 	createAbortGuard,
 	finalizeTracks,
@@ -23,7 +22,7 @@ import {
 } from './shared';
 import { loadPlaylistHistory } from './history';
 import { hasActiveThemeFilter } from '../themes/filter';
-import { NO_SEEDS_OR_THEMES_ERROR } from './validate';
+import { NO_SEEDS_OR_THEMES_ERROR } from '../userFacingErrors';
 
 /**
  * Artist-only generation path. Instead of expanding through related artists,
@@ -39,10 +38,10 @@ export async function generateArtistPlaylist(
 	userId?: string,
 	provider: ProviderName = 'spotify',
 	signal?: AbortSignal,
-	youtubeGuestCredentials?: ProviderAuthCtx['youtubeGuestCredentials'],
+	guestCredentials?: ProviderAuthCtx['guestCredentials'],
 	filters?: Pick<GenerationOptions, 'themeFilters' | 'paceMix' | 'yearRange'>,
 ): Promise<GenerationResult> {
-	const authCtx: ProviderAuthCtx = { userId, youtubeGuestCredentials };
+	const authCtx: ProviderAuthCtx = { userId, guestCredentials };
 	const throwIfAborted = createAbortGuard(signal);
 
 	const seeded = seeds.length > 0;
@@ -52,8 +51,7 @@ export async function generateArtistPlaylist(
 
 	try {
 		throwIfAborted();
-		const token = await getDummyAccessToken();
-		setAccessToken(token);
+		await ensureCatalogAuth();
 		console.log(
 			`Generating artist playlist for ${artist.name} (provider=${provider}, ${seeded ? `${seeds.length} seeds` : 'themes only'})...`,
 		);

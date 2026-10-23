@@ -3,11 +3,11 @@ import { resolveYoutubeAccessToken } from '@/app/lib/providers/youtube/auth';
 import { hasYoutubeChannel } from '@/app/lib/providers/youtube/client';
 
 export async function POST(req: Request) {
-	const { userId, youtubeGuestCredentials } = await req.json();
+	const { userId, guestCredentials } = await req.json();
 
-	if (!userId && !youtubeGuestCredentials) {
+	if (!userId && !guestCredentials) {
 		return NextResponse.json(
-			{ error: 'userId or youtubeGuestCredentials is required' },
+			{ error: 'userId or guestCredentials is required' },
 			{ status: 400 },
 		);
 	}
@@ -15,7 +15,7 @@ export async function POST(req: Request) {
 	try {
 		const accessToken = await resolveYoutubeAccessToken({
 			userId,
-			youtubeGuestCredentials,
+			guestCredentials,
 		});
 		return NextResponse.json({
 			hasChannel: await hasYoutubeChannel(accessToken),

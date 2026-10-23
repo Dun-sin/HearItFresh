@@ -7,8 +7,12 @@ const getSpotifyStatusCode = (err: any) =>
 
 export async function POST(req: Request) {
 	try {
-		const { playlistId, provider, userId, youtubeGuestCredentials } =
-			await req.json();
+		const {
+			playlistId,
+			provider,
+			userId,
+			guestCredentials,
+		} = await req.json();
 
 		if (!playlistId) {
 			return NextResponse.json(
@@ -19,7 +23,10 @@ export async function POST(req: Request) {
 
 		const resolvedProvider = isProviderName(provider) ? provider : 'spotify';
 		const musicProvider = getProvider(resolvedProvider);
-		const authCtx: ProviderAuthCtx = { userId, youtubeGuestCredentials };
+		const authCtx: ProviderAuthCtx = {
+			userId,
+			guestCredentials,
+		};
 
 		const [tracks, playlist] = await Promise.all([
 			musicProvider.getAllTracksInPlaylist(playlistId, authCtx),

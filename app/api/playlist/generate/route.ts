@@ -24,7 +24,7 @@ export async function POST(req: Request) {
 		sourcePlaylistId,
 		artistImage,
 		provider,
-		youtubeGuestCredentials,
+		guestCredentials,
 		cancellationId,
 	} = body;
 
@@ -46,7 +46,7 @@ export async function POST(req: Request) {
 				provider: resolvedProvider,
 				generatedPlaylistId: null,
 				persistResult: false,
-				youtubeGuestCredentials,
+				guestCredentials,
 				cancellationId,
 			},
 		});

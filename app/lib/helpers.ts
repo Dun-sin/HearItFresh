@@ -9,7 +9,7 @@ import {
 } from './spotify';
 import { hasYearRange } from './releaseYear/range';
 import { singleTrack, trackTypes } from '../types';
-import type { ProviderName } from './providers/types';
+import type { GuestCredentials, ProviderName } from './providers/types';
 
 import axios from 'axios';
 import pLimit from 'p-limit';
@@ -25,12 +25,6 @@ import { shuffle, sleep } from './utils';
  * album fetch skips a second search).
  */
 export type AlbumLookupArtist = string | ResolvedSpotifyArtist;
-
-export const YOUTUBE_QUOTA_EXHAUSTED_ERROR =
-	"YouTube's daily search limit was reached, so we couldn't match any songs. Try a Spotify playlist instead, or come back tomorrow.";
-
-export const SPOTIFY_PUBLIC_PLAYLIST_ERROR =
-	'Spotify could not access this playlist. Please make the playlist public, then try again.';
 
 // handle logic for if the link is correct
 export function isValidPlaylistLink(link: string) {
@@ -158,8 +152,11 @@ export const isSpotifyPlaylistPermissionError = (err: any) => {
 		.join(' ')
 		.toLowerCase();
 
+	// private playlists come back as 404 to anyone but their owner
 	return (
-		statusCode === 403 || errorStatus === 403 || message.includes('forbidden')
+		[403, 404].includes(statusCode) ||
+		[403, 404].includes(errorStatus) ||
+		message.includes('forbidden')
 	);
 };
 
@@ -178,14 +175,14 @@ export const getPlaylistTracks = async (
 	includeDetails = false,
 	provider: ProviderName = 'spotify',
 	userId?: string | null,
-	youtubeGuestCredentials?: unknown,
+	guestCredentials?: GuestCredentials,
 ) => {
 	try {
 		const { data } = await axios.post('/api/playlist/tracks', {
 			playlistId,
 			provider,
 			userId,
-			youtubeGuestCredentials,
+			guestCredentials,
 		});
 
 		return includeDetails ? data : data.tracks;

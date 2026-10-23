@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   }
 
   const { seeds, options, artist } = request.value;
-  const { userId, provider, youtubeGuestCredentials } = body;
+  const { userId, provider, guestCredentials } = body;
 
   const resolvedProvider = isProviderName(provider) ? provider : 'spotify';
 
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
 				userId,
 				resolvedProvider,
 				req.signal,
-				youtubeGuestCredentials,
+				guestCredentials,
 				options,
 			)
 		: await generateSeedPlaylist(
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
 				userId,
 				resolvedProvider,
 				req.signal,
-				youtubeGuestCredentials,
+				guestCredentials,
 			);
 
   return NextResponse.json(result);

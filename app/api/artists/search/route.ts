@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDummyAccessToken } from '@/app/lib/spotify-dummy-auth';
-import spotifyApi, { setAccessToken } from '@/app/lib/spotifyApi';
+import spotifyApi, { ensureCatalogAuth } from '@/app/lib/spotifyApi';
 
 const getSpotifyStatusCode = (err: any) =>
 	err?.statusCode ?? err?.status ?? err?.response?.status ?? 500;
@@ -19,8 +18,7 @@ export async function GET(req: NextRequest) {
 			);
 		}
 
-		const token = await getDummyAccessToken();
-		setAccessToken(token);
+		await ensureCatalogAuth();
 
 		const data = await spotifyApi.searchArtists(query, { limit: 5 });
 

@@ -14,12 +14,15 @@ export async function POST(req: Request) {
 			playlistName,
 			description,
 			userId,
-			youtubeGuestCredentials,
+			guestCredentials,
 		} = await req.json();
 
 		const resolvedProvider = isProviderName(provider) ? provider : 'spotify';
 		const musicProvider = getProvider(resolvedProvider);
-		const authCtx: ProviderAuthCtx = { userId, youtubeGuestCredentials };
+		const authCtx: ProviderAuthCtx = {
+			userId,
+			guestCredentials,
+		};
 
 		const playlistInfo = await musicProvider.createPlaylist(
 			playlistName,
@@ -29,7 +32,12 @@ export async function POST(req: Request) {
 
 		if ('isError' in playlistInfo) {
 			return NextResponse.json(
-				{ error: String(playlistInfo.err) },
+				{
+					error:
+						playlistInfo.err instanceof Error
+							? playlistInfo.err.message
+							: String(playlistInfo.err),
+				},
 				{ status: 500 },
 			);
 		}
@@ -52,6 +60,8 @@ export async function POST(req: Request) {
 			link: playlistInfo.link,
 			name: playlistInfo.name,
 			provider: resolvedProvider,
+			ownedByUser: playlistInfo.ownedByUser,
+			userAccountFailed: playlistInfo.userAccountFailed,
 		});
 	} catch (error: any) {
 		console.error('dev-create playlist failed:', error);

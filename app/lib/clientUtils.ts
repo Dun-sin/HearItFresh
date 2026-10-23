@@ -1,5 +1,7 @@
 'use client';
 
+import type { GuestCredentials, ProviderName } from './providers/types';
+
 const PENDING_PLAYLIST_LINK_KEY = 'hif_pending_playlist_link';
 
 export const addToUrl = (key: string, value: string) => {
@@ -29,11 +31,7 @@ export const getFromUrl = (key: string) => {
 	return searchParams.get(key);
 };
 
-export type YoutubeGuestCredentials = {
-	accessToken: string;
-	refreshToken: string;
-	expiresAt: string;
-};
+export type { GuestCredentials };
 
 export function savePendingPlaylistLink(link: string) {
 	if (typeof window === 'undefined') return;
@@ -47,47 +45,55 @@ export function takePendingPlaylistLink(): string | null {
 	return link;
 }
 
-export type YoutubeConnectRedirectResult =
+export const connectUrl = (provider: ProviderName, userId?: string | null) =>
+	userId
+		? `/api/${provider}/connect?userId=${encodeURIComponent(userId)}`
+		: `/api/${provider}/connect`;
+
+export type ConnectRedirectResult =
 	| {
 			status: 'connected';
-			hasChannel: boolean;
-			guestCredentials?: YoutubeGuestCredentials;
+			params: URLSearchParams;
+			guestCredentials?: GuestCredentials;
 	  }
-	| { status: 'error' | 'no_refresh'; reason?: string };
+	| { status: 'error'; reason?: string };
 
-
-export function consumeYoutubeConnectRedirect(): YoutubeConnectRedirectResult | null {
+export function consumeConnectRedirect(
+	provider: ProviderName,
+): ConnectRedirectResult | null {
 	if (typeof window === 'undefined') return null;
 
 	const params = new URLSearchParams(window.location.search);
-	const outcome = params.get('youtube');
+	const outcome = params.get(provider);
 	if (!outcome) return null;
-
-	const reason = params.get('reason') ?? undefined;
-	const hasChannel = params.get('channel') !== 'none';
 
 	const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
 	const accessToken = hash.get('at');
 	const refreshToken = hash.get('rt');
 	const expiresAt = hash.get('exp');
+	const providerAccountId = hash.get('aid') ?? undefined;
 
 	const url = new URL(window.location.href);
-	url.searchParams.delete('youtube');
-	url.searchParams.delete('reason');
-	url.searchParams.delete('channel');
+	for (const key of [provider, 'reason', 'channel']) url.searchParams.delete(key);
 	url.hash = '';
 	window.history.replaceState({}, '', url.toString());
 
-	if (outcome === 'error' || outcome === 'no_refresh') {
-		return { status: outcome, reason };
+	if (outcome !== 'connected') {
+		return { status: 'error', reason: params.get('reason') ?? undefined };
 	}
 
-	if (accessToken && refreshToken && expiresAt) {
-		return {
-			status: 'connected',
-			hasChannel,
-			guestCredentials: { accessToken, refreshToken, expiresAt },
-		};
-	}
-	return { status: 'connected', hasChannel };
+	return {
+		status: 'connected',
+		params,
+		...(accessToken && refreshToken && expiresAt
+			? {
+					guestCredentials: {
+						accessToken,
+						refreshToken,
+						expiresAt,
+						providerAccountId,
+					},
+				}
+			: {}),
+	};
 }
