@@ -83,6 +83,7 @@ export async function generateArtistPlaylist(
 			artist.id,
 			signal,
 			authCtx,
+			filters?.yearRange,
 		);
 		if (!discography || discography.length === 0) {
 			return {

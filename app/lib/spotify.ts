@@ -1,4 +1,4 @@
-﻿import { playlistDetails, singleTrack, trackTypes } from '../types';
+import { playlistDetails, singleTrack, trackTypes } from '../types';
 import spotifyApi, { setAccessToken } from './spotifyApi';
 import { getDummyAccessToken } from './spotify-dummy-auth';
 
@@ -14,6 +14,7 @@ import {
 import { createCooldown, spotifyErrors, withRetry } from './retry';
 import { isAlternateVersion } from './songKey';
 import {
+	hasYearRange,
 	inYearRange,
 	yearFromReleaseDate,
 	type YearRange,
@@ -342,7 +343,7 @@ export async function getArtistAlbumsById(
 		const data = await retrySpotify(
 			`getArtistAlbumsById ${artistName}`,
 			() => spotifyApi.getArtistAlbums(artistId, {
-				limit: 10,
+				limit: hasYearRange(yearRange) ? 50 : 10,
 				include_groups: 'album',
 			}),
 			signal,
@@ -404,6 +405,7 @@ export async function getArtistsAlbums(
 export async function getArtistDiscographyTracks(
 	artistId: string,
 	signal?: AbortSignal,
+	yearRange?: YearRange,
 ): Promise<singleTrack[]> {
 	try {
 		const albums = await retrySpotify(
@@ -415,7 +417,10 @@ export async function getArtistDiscographyTracks(
 			signal,
 		);
 
-		const deduplicatedAlbums = deduplicateAlbums(albums.body.items);
+		// pick albums in the year window before fetching any of their tracks
+		const deduplicatedAlbums = deduplicateAlbums(albums.body.items).filter(
+			(item) => inYearRange(yearFromReleaseDate(item.release_date), yearRange),
+		);
 
 		const albumIds = [...new Set(deduplicatedAlbums.map((item) => item.id))];
 		const tracks = await getTracks(albumIds as string[]);
