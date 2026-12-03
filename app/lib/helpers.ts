@@ -471,13 +471,21 @@ export async function getRelatedArtists(
 	signal?: AbortSignal,
 ): Promise<RelatedArtistCandidate[]> {
 	try {
-		const url = `https://ws.audioscrobbler.com/2.0/?method=artist.getsimilar&artist=${encodeURIComponent(artistName)}&api_key=${process.env.LASTFM_API_KEY}&format=json&limit=80`;
+		const { data: search } = await axios.get(
+			`https://api.deezer.com/search/artist?q=${encodeURIComponent(artistName)}&limit=1`,
+			{ signal },
+		);
+		const deezerId = search?.data?.[0]?.id;
+		if (!deezerId) return [];
 
-		const { data } = await axios.get(url, { signal });
+		const { data } = await axios.get(
+			`https://api.deezer.com/artist/${deezerId}/related?limit=80`,
+			{ signal },
+		);
 
-		if (!data.similarartists?.artist) return [];
+		if (!Array.isArray(data?.data)) return [];
 
-		const similarArtists = data.similarartists.artist as { name: string }[];
+		const similarArtists = data.data as { name: string }[];
 
 		const candidates = shuffle([
 			...new Map(
