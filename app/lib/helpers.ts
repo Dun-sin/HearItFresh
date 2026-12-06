@@ -32,6 +32,22 @@ export const YOUTUBE_QUOTA_EXHAUSTED_ERROR =
 export const SPOTIFY_PUBLIC_PLAYLIST_ERROR =
 	'Spotify could not access this playlist. Please make the playlist public, then try again.';
 
+const DEEZER_RELATED_LIMIT = 60;
+const DEEZER_RELATED_LIMIT_NOT_POPULAR = 100;
+/**
+ * Conservative Deezer `nb_fan` pre-filter for the non-popular path.
+ * Deezer's user base is much smaller than Spotify's, so artists at or above
+ * this fan count are almost certainly well over the 500k Spotify follower
+ * threshold. Dropping them up front saves Spotify lookups while letting
+ * `resolveArtistsWithFollowers` enforce the exact Spotify cutoff on the rest.
+ */
+const DEEZER_OBVIOUSLY_POPULAR_FAN_THRESHOLD = 250_000;
+
+type DeezerRelatedArtist = {
+	name?: string;
+	nb_fan?: number;
+};
+
 // handle logic for if the link is correct
 export function isValidPlaylistLink(link: string) {
 	return link.trim().startsWith('https://open.spotify.com/playlist/');
@@ -478,18 +494,29 @@ export async function getRelatedArtists(
 		const deezerId = search?.data?.[0]?.id;
 		if (!deezerId) return [];
 
+		const limit = options.isNotPopular
+			? DEEZER_RELATED_LIMIT_NOT_POPULAR
+			: DEEZER_RELATED_LIMIT;
+
 		const { data } = await axios.get(
-			`https://api.deezer.com/artist/${deezerId}/related?limit=80`,
+			`https://api.deezer.com/artist/${deezerId}/related?limit=${limit}`,
 			{ signal },
 		);
 
 		if (!Array.isArray(data?.data)) return [];
 
-		const similarArtists = data.data as { name: string }[];
+		const similarArtists = data.data as DeezerRelatedArtist[];
+
+		const preFiltered = options.isNotPopular
+			? similarArtists.filter(
+					(artist) =>
+						(artist.nb_fan ?? 0) < DEEZER_OBVIOUSLY_POPULAR_FAN_THRESHOLD,
+				)
+			: similarArtists;
 
 		const candidates = shuffle([
 			...new Map(
-				similarArtists
+				preFiltered
 					.map((artist) => artist.name?.trim())
 					.filter((name): name is string => !!name)
 					.map((name) => [name.toLowerCase(), name] as const),
