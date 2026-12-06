@@ -42,9 +42,9 @@ import type {
 import pLimit from 'p-limit';
 import { processSong } from '../processSong';
 
-const THRESHOLD = 0.8;
+const THRESHOLD = 0.65;
 const CLASSIFY_CONCURRENCY = 8;
-export const CUTOFF = 0.55;
+export const CUTOFF = 0.5;
 const HIT_BONUS = 0.05;
 export const PLAYLIST_SIZE = 100;
 // resolving to YouTube spends search quota, so only the best of each batch is resolved
