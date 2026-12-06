@@ -33,7 +33,9 @@ export const SPOTIFY_PUBLIC_PLAYLIST_ERROR =
 	'Spotify could not access this playlist. Please make the playlist public, then try again.';
 
 const DEEZER_RELATED_LIMIT = 60;
+const DEEZER_RELATED_LIMIT_SPARSE = 80;
 const DEEZER_RELATED_LIMIT_NOT_POPULAR = 100;
+const SPARSE_ARTIST_POOL_THRESHOLD = 6;
 /**
  * Conservative Deezer `nb_fan` pre-filter for the non-popular path.
  * Deezer's user base is much smaller than Spotify's, so artists at or above
@@ -210,13 +212,22 @@ export const getPlaylistTracks = async (
 	}
 };
 
-export const formatPlaylistTracks = (playlistTracks: any[]) =>
-	playlistTracks.map((item: any) => ({
-		id: item.externalId as string,
-		name: item.name as string,
-		artist: item.artistNames as string[],
-		image: item.imageUrl as string | undefined,
-	}));
+export const formatPlaylistTracks = (playlistTracks: any[]) => {
+	const seenIds = new Set<string>();
+	return playlistTracks
+		.filter((item: any) => {
+			const id = typeof item?.externalId === 'string' ? item.externalId.trim() : '';
+			if (!id || seenIds.has(id)) return false;
+			seenIds.add(id);
+			return true;
+		})
+		.map((item: any) => ({
+			id: item.externalId as string,
+			name: item.name as string,
+			artist: item.artistNames as string[],
+			image: item.imageUrl as string | undefined,
+		}));
+};
 
 const API_KEY = process.env.NEXT_PUBLIC_API_KEY;
 const genAI = new GoogleGenerativeAI(API_KEY as string);
@@ -441,7 +452,9 @@ export async function fetchRelatedArtistPool(
 		if (signal?.aborted) throw new Error('Aborted');
 		const results = await Promise.all(
 			artistNames.slice(i, i + 3).map(async (name) =>
-				shuffle(await getRelatedArtists(name, options, signal)),
+				shuffle(
+					await getRelatedArtists(name, options, signal, artistNames.length),
+				),
 			),
 		);
 		relatedArtistsPerSeed.push(...results);
@@ -485,6 +498,7 @@ export async function getRelatedArtists(
 	artistName: string,
 	options: { isNotPopular: boolean; isDifferent: boolean },
 	signal?: AbortSignal,
+	sourceArtistCount?: number,
 ): Promise<RelatedArtistCandidate[]> {
 	try {
 		const { data: search } = await axios.get(
@@ -496,7 +510,10 @@ export async function getRelatedArtists(
 
 		const limit = options.isNotPopular
 			? DEEZER_RELATED_LIMIT_NOT_POPULAR
-			: DEEZER_RELATED_LIMIT;
+			: sourceArtistCount !== undefined &&
+				  sourceArtistCount < SPARSE_ARTIST_POOL_THRESHOLD
+				? DEEZER_RELATED_LIMIT_SPARSE
+				: DEEZER_RELATED_LIMIT;
 
 		const { data } = await axios.get(
 			`https://api.deezer.com/artist/${deezerId}/related?limit=${limit}`,

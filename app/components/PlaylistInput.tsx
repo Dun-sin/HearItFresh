@@ -7,7 +7,12 @@ import { useInput } from '@/app/context/inputContext';
 import { useLoading } from '@/app/context/loadingContext';
 import { useOptions } from '@/app/context/optionsContext';
 import { useSeedSongs } from '@/app/context/seedSongsContext';
-import { SEED_ROLES, type SeedRole } from '@/app/lib/seedRoles';
+import {
+	SEED_ROLES,
+	relatedSourceArtists,
+	type SeedRole,
+} from '@/app/lib/seedRoles';
+import { MIN_ARTIST_SEEDS, MIN_SEEDS } from '@/app/lib/seedLimits';
 
 const UNSELECTED_CLASS =
 	'border-gray dark:border-opacity-30 border-opacity-30 hover:border-brand hover:border-opacity-50';
@@ -34,8 +39,7 @@ const SEED_ROLE_UI: Record<
 		card: 'border-darkest bg-darkest text-lightest dark:border-lightest',
 		dot: 'bg-darkest dark:ring-1 dark:ring-lightest',
 		label: 'Lyrics only',
-		description:
-			"Only its lyrics are used. Its artists aren't used to find similar ones.",
+		description: `Only its lyrics are used. Its artists aren't used to find similar ones (at least ${MIN_ARTIST_SEEDS} seeds must include artists).`,
 	},
 };
 
@@ -55,6 +59,17 @@ const PlaylistInput = () => {
 		clearSeeds,
 		selectAllSeeds,
 	} = useSeedSongs();
+
+	const artistSeedCount = extractedSongs.filter(
+		(s) =>
+			seedRoles.has(s.id) &&
+			relatedSourceArtists({ artist: s.artist, role: seedRoles.get(s.id) })
+				.length > 0,
+	).length;
+	const needsMoreArtistSeeds =
+		!isArtistMode &&
+		selectedSeedIds.size >= MIN_SEEDS &&
+		artistSeedCount < MIN_ARTIST_SEEDS;
 
 	useEffect(() => {
 		if (spotifyPlaylist && spotifyPlaylist.current) {
@@ -122,6 +137,14 @@ const PlaylistInput = () => {
 						{selectedSeedIds.size} selected. We use these to find lyrically
 						similar songs.
 					</p>
+					{needsMoreArtistSeeds && (
+						<p className='text-fxs text-red-500'>
+							At least {MIN_ARTIST_SEEDS} selected songs must include artists to
+							find related music ({artistSeedCount}/{MIN_ARTIST_SEEDS}). Tap a
+							&ldquo;Lyrics only&rdquo; song to switch it back or add another
+							seed.
+						</p>
+					)}
 					{!isArtistMode && (
 						<div className='flex flex-wrap items-center gap-x-3 gap-y-1 text-fxs'>
 							<span className='text-gray'>Tap again to switch:</span>
