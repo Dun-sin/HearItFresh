@@ -51,15 +51,17 @@ async function getEmbeddingDev(
 	return Array.from(output.data) as number[];
 }
 
-async function getEmbeddingProd(
-	text: string,
+async function getEmbeddingsProd(
+	texts: string[],
 	signal?: AbortSignal,
-): Promise<number[]> {
-	const { data } = await axios.post(
+): Promise<number[][]> {
+	const { data } = await axios.post<{
+		data: { index: number; embedding: number[] }[];
+	}>(
 		'https://api.deepinfra.com/v1/openai/embeddings',
 		{
 			model: 'sentence-transformers/all-MiniLM-L6-v2',
-			input: text,
+			input: texts,
 			encoding_format: 'float',
 		},
 		{
@@ -69,7 +71,9 @@ async function getEmbeddingProd(
 			signal,
 		},
 	);
-	return data.data[0].embedding;
+	return [...data.data]
+		.sort((a, b) => a.index - b.index)
+		.map((item) => item.embedding);
 }
 
 export async function processSong(
@@ -138,13 +142,15 @@ export async function getEmbedding(
 	const chunks = chunkForEmbedding(prepareLyricsForEmbedding(lyrics));
 	if (chunks.length === 0) return null;
 
-	const embeddings = await Promise.all(
-		chunks.map(({ text }) =>
-			process.env.NODE_ENV === 'production'
-				? getEmbeddingProd(text, signal)
-				: getEmbeddingDev(text, signal),
-		),
-	);
+	const embeddings =
+		process.env.NODE_ENV === 'production'
+			? await getEmbeddingsProd(
+					chunks.map(({ text }) => text),
+					signal,
+				)
+			: await Promise.all(
+					chunks.map(({ text }) => getEmbeddingDev(text, signal)),
+				);
 	return getWeightedCentroid(
 		embeddings,
 		chunks.map(({ tokens }) => tokens),

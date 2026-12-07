@@ -330,16 +330,17 @@ export async function scoreTracks(
 		(t): t is ScoredWithSong => t !== null,
 	);
 
-	await recordCandidateYears(
-		survivors.map(({ song, releaseYear }) => ({
-			songId: song.id,
-			year: releaseYear,
-		})),
-	);
-
-	const themed = filtering
-		? await keepMatchingThemes(survivors, themeFilters, signal)
-		: survivors;
+	const [, themed] = await Promise.all([
+		recordCandidateYears(
+			survivors.map(({ song, releaseYear }) => ({
+				songId: song.id,
+				year: releaseYear,
+			})),
+		),
+		filtering
+			? keepMatchingThemes(survivors, themeFilters, signal)
+			: Promise.resolve(survivors),
+	]);
 
 	const kept = await keepInYearRange(
 		themed.map((c) => ({

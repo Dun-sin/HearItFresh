@@ -1,6 +1,8 @@
+import pLimit from "p-limit"
 import { processSong } from "@/app/lib/processSong"
 
 export const maxDuration = 60
+const CONCURRENCY = 8
 
 export async function POST(req: Request) {
   const { songs } = await req.json()
@@ -8,10 +10,12 @@ export async function POST(req: Request) {
   // return immediately so the caller isn't waiting
   const response = new Response(JSON.stringify({ started: true }), { status: 202 })
   
-  // do all the heavy lifting after response is sent
-  for (const song of songs) {
-    await processSong(song)
-  }
+  const limit = pLimit(CONCURRENCY)
+  await Promise.allSettled(
+    songs.map((song: Parameters<typeof processSong>[0]) =>
+      limit(() => processSong(song)),
+    ),
+  )
   
   return response
 }
