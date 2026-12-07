@@ -1,5 +1,6 @@
 'use server';
 
+import { randomUUID } from 'crypto';
 import { SpotifyTrack, HistoryKind } from '@/app/types';
 import type { ProviderName } from '../providers/types';
 import { compareGeneratedPlaylists, interleaveBySeed } from '../utils';
@@ -337,23 +338,57 @@ export async function getSong(
 	return row[0] ?? null;
 }
 
+export type SongThemesInput = {
+	themes: string[];
+	raw: unknown;
+	questionVersions: Record<string, string>;
+	deriveVersion: number;
+};
+
+export type SongEmbeddingInput = {
+	embedding: number[];
+	version: number;
+};
+
+const SONG_RETURNING_COLUMNS =
+	'id, title, artist, album, lyrics, summary, "embeddingVersion", "isComplete", "createdAt", "spotifyId", "youtubeId", themes, "themesRaw", "themesQuestionVersions", "themesDeriveVersion", "audioFeatures", "releaseYear"';
+
 export async function addSong(
 	songInput: SpotifyTrack,
 	lyrics: string,
 	summary?: string | null,
 	provider: ProviderName = 'spotify',
-) {
+	themesInput?: SongThemesInput,
+	embeddingInput?: SongEmbeddingInput,
+): Promise<Song> {
 	const col = idColumn(provider);
-	const data: any = {
-		title: songInput.title,
-		artist: songInput.artist,
-		album: songInput.album,
+	const [song] = await prisma.$queryRawUnsafe<Song[]>(
+		`INSERT INTO "Song" (
+			id, title, artist, album, lyrics, summary, "isComplete", "${col}",
+			themes, "themesRaw", "themesQuestionVersions", "themesDeriveVersion",
+			embedding, "embeddingVersion"
+		)
+		VALUES (
+			$1, $2, $3, $4, $5, $6, true, $7,
+			$8::text[], $9::jsonb, $10::jsonb, $11,
+			$12::vector, $13
+		)
+		RETURNING ${SONG_RETURNING_COLUMNS}`,
+		randomUUID(),
+		songInput.title,
+		songInput.artist,
+		songInput.album ?? null,
 		lyrics,
-		summary,
-		isComplete: true,
-	};
-	data[col] = songInput.id;
-	return await prisma.song.create({ data });
+		summary ?? null,
+		songInput.id,
+		themesInput?.themes ?? [],
+		themesInput ? JSON.stringify(themesInput.raw) : null,
+		themesInput ? JSON.stringify(themesInput.questionVersions) : null,
+		themesInput?.deriveVersion ?? null,
+		embeddingInput ? `[${embeddingInput.embedding.join(',')}]` : null,
+		embeddingInput?.version ?? null,
+	);
+	return song;
 }
 
 export async function getCachedYoutubeIds(
@@ -410,14 +445,37 @@ export async function cacheYoutubeIdForSpotifyId(
 	}
 }
 
-export async function updateSong(songId: string, lyrics: string) {
-	const updated = await prisma.song.update({
-		where: { id: songId },
-		data: {
-			lyrics,
-			isComplete: true,
-		},
-	});
+export async function updateSong(
+	songId: string,
+	lyrics: string,
+	themesInput?: SongThemesInput,
+	embeddingInput?: SongEmbeddingInput,
+): Promise<Song> {
+	const sets = ['lyrics = $2', '"isComplete" = true'];
+	const params: unknown[] = [songId, lyrics];
+
+	if (themesInput) {
+		sets.push(
+			`themes = $${params.push(themesInput.themes)}::text[]`,
+			`"themesRaw" = $${params.push(JSON.stringify(themesInput.raw))}::jsonb`,
+			`"themesQuestionVersions" = $${params.push(JSON.stringify(themesInput.questionVersions))}::jsonb`,
+			`"themesDeriveVersion" = $${params.push(themesInput.deriveVersion)}`,
+		);
+	}
+
+	if (embeddingInput) {
+		sets.push(
+			`embedding = $${params.push(`[${embeddingInput.embedding.join(',')}]`)}::vector`,
+			`"embeddingVersion" = $${params.push(embeddingInput.version)}`,
+		);
+	}
+
+	const [updated] = await prisma.$queryRawUnsafe<Song[]>(
+		`UPDATE "Song" SET ${sets.join(', ')}
+		WHERE id = $1
+		RETURNING ${SONG_RETURNING_COLUMNS}`,
+		...params,
+	);
 	return updated;
 }
 

@@ -84,20 +84,6 @@ export async function processSong(
 	);
 
 	if (existing) {
-		const embeddingData = await syncSongEmbedding(existing, signal);
-
-		let themes: string[] = existing.themes ?? [];
-
-		const pendingSync = classifyThemes
-			? describeSync(planSync(existing))
-			: null;
-		if (pendingSync) {
-			if (signal?.aborted) throw new Error('Aborted');
-			console.log(`Themes for ${existing.title}: ${pendingSync}`);
-			const synced = await syncSongThemes(existing, signal);
-			if (synced) themes = synced;
-		}
-
 		if (!existing.isComplete) {
 			try {
 				const refreshed = await embedSong(
@@ -116,8 +102,22 @@ export async function processSong(
 			}
 		}
 
+		const pendingSync = classifyThemes
+			? describeSync(planSync(existing))
+			: null;
+		if (pendingSync) {
+			if (signal?.aborted) throw new Error('Aborted');
+			console.log(`Themes for ${existing.title}: ${pendingSync}`);
+		}
+
+		const [embeddingData, syncedThemes] = await Promise.all([
+			syncSongEmbedding(existing, signal),
+			pendingSync ? syncSongThemes(existing, signal) : null,
+		]);
+
 		if (!existing.lyrics?.trim()) return null;
 
+		const themes = syncedThemes ?? existing.themes ?? [];
 		return { ...existing, themes, embeddingData };
 	}
 
