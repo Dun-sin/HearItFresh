@@ -8,6 +8,13 @@ import { hasActiveThemeFilter } from '../themes/filter';
 import { isInstrumental, paceOf } from '../pace/mix';
 import { syncAudioFeatures } from '../pace/persist';
 import { createPaceBudget } from '../pace/reccobeats';
+import type { AudioEmbeddingPair } from '../audio/embed';
+import {
+	createAudioBudget,
+	syncAudioEmbeddings,
+	type AudioEmbeddableRow,
+} from '../audio/persist';
+import { scoreAudioAgainstSeeds } from '../audio/similarity';
 import {
 	CUTOFF,
 	byRankDesc,
@@ -48,6 +55,8 @@ async function scoreDbMatches(
 		themeFilters,
 		yearRange,
 		paceBudget = createPaceBudget(),
+		seedAudioEmbeddings = [],
+		audioBudget = createAudioBudget(),
 	}: ScoringFilters,
 ): Promise<DbMatch[]> {
 	const limit = pLimit(EMBED_SYNC_CONCURRENCY);
@@ -77,11 +86,20 @@ async function scoreDbMatches(
 
 	const matches = await keepInYearRange(themed, yearRange, signal);
 
-	const features = await syncAudioFeatures(
-		matches.map(({ song }) => song),
-		paceBudget,
-		signal,
-	);
+	const [features, audioEmbeddings] = await Promise.all([
+		syncAudioFeatures(
+			matches.map(({ song }) => song),
+			paceBudget,
+			signal,
+		),
+		seedAudioEmbeddings.length > 0
+			? syncAudioEmbeddings(
+					matches.map(({ song }) => song as AudioEmbeddableRow),
+					audioBudget,
+					signal,
+				)
+			: Promise.resolve(new Map<string, AudioEmbeddingPair | null>()),
+	]);
 
 	const ranked = matches
 		.filter(({ song }) => !isInstrumental(song.title ?? '', features.get(song.id)))
@@ -91,6 +109,10 @@ async function scoreDbMatches(
 			title: song.title ?? '',
 			artistName: song.artist ?? '',
 			...scored,
+			...scoreAudioAgainstSeeds(
+				audioEmbeddings.get(song.id),
+				seedAudioEmbeddings,
+			),
 			pace: paceOf(features.get(song.id)),
 			fromDb: true,
 		}))

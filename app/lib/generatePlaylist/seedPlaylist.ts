@@ -18,6 +18,7 @@ import { findDbMatches } from './dbMatches';
 import { expandWithRelatedArtists } from './relatedArtists';
 import { loadPlaylistHistory } from './history';
 import { createPaceBudget } from '../pace/reccobeats';
+import { createAudioBudget, createSeedAudioBudget } from '../audio/persist';
 
 export async function generateSeedPlaylist(
 	seeds: SeedInput[],
@@ -36,16 +37,19 @@ export async function generateSeedPlaylist(
 		setAccessToken(token);
 		console.log(`Generating seed playlist (provider=${provider})...`);
 
+		const seedAudioBudget = createSeedAudioBudget();
+		const audioBudget = createAudioBudget();
 		const prepared = await prepareSeedEmbeddings(
 			seeds,
 			provider,
 			signal,
 			options?.themeFilters,
+			seedAudioBudget,
 		);
 		if ('error' in prepared) {
 			return { tracks: [], error: prepared.error };
 		}
-		const { seedEmbeddings } = prepared;
+		const { seedEmbeddings, seedAudioEmbeddings } = prepared;
 		const paceBudget = createPaceBudget();
 		const history = await loadPlaylistHistory(userId, provider);
 
@@ -59,16 +63,22 @@ export async function generateSeedPlaylist(
 				themeFilters: options?.themeFilters,
 				yearRange: options?.yearRange,
 				paceBudget,
+				seedAudioEmbeddings,
+				audioBudget,
 			},
 		);
 		throwIfAborted();
 
 		const paceMix = options?.paceMix;
+		const soundMix = options?.soundMix;
+		const isDifferentSound = options?.isDifferentSound;
 
 		if (PLAYLIST_SIZE - fillableCount(dbMatches, paceMix) <= 10) {
 			return await finalizeTracks(dbMatches, {
 				quotaExhausted: false,
 				paceMix,
+				soundMix,
+				isDifferentSound,
 				yearRange: options?.yearRange,
 			});
 		}
@@ -77,17 +87,21 @@ export async function generateSeedPlaylist(
 			seeds,
 			options,
 			seedEmbeddings,
+			seedAudioEmbeddings,
 			existing: dbMatches,
 			history,
 			provider,
 			authCtx,
 			paceBudget,
+			audioBudget,
 			signal,
 		});
 
 		return await finalizeTracks(refs, {
 			quotaExhausted,
 			paceMix,
+			soundMix,
+			isDifferentSound,
 			yearRange: options?.yearRange,
 		});
 	} catch (error: any) {

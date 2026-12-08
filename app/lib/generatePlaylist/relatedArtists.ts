@@ -31,6 +31,8 @@ import { hasActiveThemeFilter } from '../themes/filter';
 import { relatedSourceArtists } from '../seedRoles';
 import { getSpotifyStats } from '../spotify';
 import type { PaceBudget } from '../pace/reccobeats';
+import type { AudioEmbeddingPair } from '../audio/embed';
+import type { AudioBudget } from '../audio/persist';
 
 const PACED_FETCH = { maxArtists: 160, albumsPerArtist: 2 };
 const THEMED_FETCH = { maxArtists: 130, albumsPerArtist: 2 };
@@ -39,21 +41,25 @@ export async function expandWithRelatedArtists({
 	seeds,
 	options,
 	seedEmbeddings,
+	seedAudioEmbeddings = [],
 	existing,
 	history,
 	provider,
 	authCtx,
 	paceBudget,
+	audioBudget,
 	signal,
 }: {
 	seeds: SeedInput[];
 	options: GenerationOptions;
 	seedEmbeddings: number[][];
+	seedAudioEmbeddings?: AudioEmbeddingPair[];
 	existing: DbMatch[];
 	history: PlaylistHistory;
 	provider: ProviderName;
 	authCtx: ProviderAuthCtx;
 	paceBudget: PaceBudget;
+	audioBudget?: AudioBudget;
 	signal?: AbortSignal;
 }): Promise<ResolvedRefs> {
 	const throwIfAborted = createAbortGuard(signal);
@@ -155,6 +161,8 @@ export async function expandWithRelatedArtists({
 					themeFilters: options?.themeFilters,
 					yearRange: options?.yearRange,
 					paceBudget,
+					seedAudioEmbeddings,
+					audioBudget,
 				},
 			);
 			throwIfAborted();

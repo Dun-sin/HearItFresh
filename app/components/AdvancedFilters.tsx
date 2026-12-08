@@ -12,8 +12,10 @@ import {
 	type ThemeSlug,
 } from '@/app/lib/themes/slugs';
 import { DEFAULT_PACE_MIX } from '@/app/lib/pace/mix';
+import { DEFAULT_SOUND_MIX } from '@/app/lib/audio/similarity';
 
 const PACE_STEP = 10;
+const SOUND_STEP = 10;
 
 const Chevron = ({ open }: { open: boolean }) => (
 	<svg
@@ -256,16 +258,97 @@ const PaceFilter = () => {
 	);
 };
 
+const SoundFilter = () => {
+	const { soundMix, setSoundMix, isDifferentSound } = useOptions();
+	const enabled = soundMix !== null;
+	const similar = soundMix?.similar ?? DEFAULT_SOUND_MIX.similar;
+
+	return (
+		<div className='flex flex-col gap-3 pl-5'>
+			<label
+				className={`flex items-center justify-between gap-3 select-none ${isDifferentSound ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
+				<span className='text-fsm text-darkest dark:text-lightest'>
+					Set a similar / different sound split
+				</span>
+
+				<input
+					type='checkbox'
+					checked={enabled}
+					disabled={isDifferentSound}
+					onChange={(e) =>
+						setSoundMix(e.target.checked ? DEFAULT_SOUND_MIX : null)
+					}
+					className='sr-only peer'
+				/>
+
+				<span
+					className={`relative h-5 w-9 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-focus-visible:ring-offset-1 ${
+						enabled ? 'bg-brand' : 'bg-gray'
+					}`}>
+					<span
+						className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-lightest shadow-sm transition-transform ${
+							enabled ? 'translate-x-4' : 'translate-x-0'
+						}`}
+					/>
+				</span>
+			</label>
+
+			{isDifferentSound && (
+				<p className='text-fxs text-gray'>
+					Turn off &ldquo;Get differently sounding songs&rdquo; above to set a
+					custom split.
+				</p>
+			)}
+
+			{enabled && !isDifferentSound && (
+				<>
+					<input
+						type='range'
+						min={0}
+						max={100}
+						step={SOUND_STEP}
+						value={similar}
+						onChange={(e) => setSoundMix({ similar: Number(e.target.value) })}
+						aria-label='Share of similar sounding songs'
+						aria-valuetext={`${similar}% similar sound, ${100 - similar}% different sound`}
+						className='w-full accent-brand'
+					/>
+
+					<div className='flex justify-between text-fxs text-gray'>
+						<span>{similar}% similar sound</span>
+						<span>{100 - similar}% different sound</span>
+					</div>
+
+					<p className='text-fxs text-gray'>
+						Keeps lyrical matches while mixing tracks that sound close to your
+						seeds with tracks that sound noticeably different.
+					</p>
+				</>
+			)}
+		</div>
+	);
+};
+
 const AdvancedFilters = () => {
-	const { themeFilters, resetThemeFilters, paceMix, setPaceMix } =
-		useOptions();
+	const {
+		themeFilters,
+		resetThemeFilters,
+		paceMix,
+		setPaceMix,
+		soundMix,
+		setSoundMix,
+	} = useOptions();
 
 	const restrictedCount = Object.keys(themeFilters).length;
-	const activeCount = restrictedCount + (paceMix ? 1 : 0);
+	const activeCount =
+		restrictedCount + (paceMix ? 1 : 0) + (soundMix ? 1 : 0);
+	const activeSectionCount =
+		(restrictedCount > 0 ? 1 : 0) + (paceMix ? 1 : 0) + (soundMix ? 1 : 0);
 
 	const resetFilters = () => {
 		resetThemeFilters();
 		setPaceMix(null);
+		setSoundMix(null);
 	};
 
 	return (
@@ -310,7 +393,21 @@ const AdvancedFilters = () => {
 					</div>
 				</Collapsible>
 
-				{restrictedCount > 0 && paceMix && (
+				<Collapsible title='Sound' count={soundMix ? 1 : 0}>
+					<div className='flex flex-col gap-3'>
+						<SoundFilter />
+
+						{soundMix && (
+							<div className='pl-5'>
+								<ResetButton onClick={() => setSoundMix(null)}>
+									Reset sound
+								</ResetButton>
+							</div>
+						)}
+					</div>
+				</Collapsible>
+
+				{activeSectionCount >= 2 && (
 					<ResetButton onClick={resetFilters}>Reset all filters</ResetButton>
 				)}
 			</div>
