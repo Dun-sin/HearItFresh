@@ -2,6 +2,7 @@ import {
 	cacheYoutubeIdForSpotifyId,
 	filterUnclaimedYoutubeIds,
 	getCachedYoutubeIds,
+	getSong,
 	getSongEmbeddings,
 } from '../db';
 import {
@@ -17,7 +18,11 @@ import { getProvider } from '../providers';
 import { hasActiveThemeFilter, passesThemeFilter } from '../themes/filter';
 import { syncSongThemes, type ClassifiableRow } from '../themes/persist';
 import type { ThemeFilters } from '../themes/slugs';
-import type { SeedRole } from '../seedRoles';
+import {
+	usesSeedLyrics,
+	usesSeedSound,
+	type SeedRole,
+} from '../seedRoles';
 import { MIN_SEEDS } from '../seedLimits';
 import type { ArtistMatchSummary } from '../artistSummary';
 import {
@@ -33,6 +38,22 @@ import {
 } from '../pace/mix';
 import { syncAudioFeatures } from '../pace/persist';
 import { createPaceBudget, type PaceBudget } from '../pace/reccobeats';
+import type { AudioEmbeddingPair } from '../audio/embed';
+import {
+	createAudioBudget,
+	syncAudioEmbeddings,
+	type AudioBudget,
+	type AudioEmbeddableRow,
+} from '../audio/persist';
+import {
+	blendLyricAndAudioRank,
+	filterDifferentSound,
+	hasSoundMix,
+	pickAndInterleaveSoundMix,
+	scoreAudioAgainstSeeds,
+	type AudioScore,
+	type SoundMix,
+} from '../audio/similarity';
 import type {
 	ProviderAuthCtx,
 	ProviderName,
@@ -86,7 +107,10 @@ const earliestOf = (...years: (number | null | undefined)[]) => {
 	return known.length > 0 ? Math.min(...known) : null;
 };
 
-export type Score = { maxScore: number; hitRatio: number };
+export type Score = {
+	maxScore: number;
+	hitRatio: number;
+} & Partial<AudioScore>;
 
 const UNRANKED: Score = { maxScore: 0, hitRatio: 0 };
 
@@ -155,8 +179,10 @@ export function scoreAgainstSeeds(
 	};
 }
 
-// strength of the single best match leads; matching several seeds is only a nudge
-const rankOf = (t: Score) => t.maxScore + HIT_BONUS * t.hitRatio;
+// strength of the single best match leads; matching several seeds is only a nudge,
+// blended with MERT + CLAP sonic similarity when available
+const rankOf = (t: Score) =>
+	blendLyricAndAudioRank(t.maxScore + HIT_BONUS * t.hitRatio, t.audioScore);
 
 export const byRankDesc = (a: Score, b: Score) => rankOf(b) - rankOf(a);
 
@@ -208,12 +234,21 @@ export async function prepareSeedEmbeddings(
 	provider: ProviderName,
 	signal?: AbortSignal,
 	themeFilters?: ThemeFilters,
-): Promise<{ seedEmbeddings: number[][] } | { error: string }> {
+	audioBudget: AudioBudget = createAudioBudget(),
+): Promise<
+	| { seedEmbeddings: number[][]; seedAudioEmbeddings: AudioEmbeddingPair[] }
+	| { error: string }
+> {
 	const throwIfAborted = createAbortGuard(signal);
 
+	// Only seeds that use lyrics go through lyrics/theme processing; soundOnly
+	// seeds skip lyrics so instrumentals or non-English tracks work seamlessly.
 	const processed = await Promise.all(
 		seeds.map(async (seed) => {
 			throwIfAborted();
+			if (!usesSeedLyrics(seed.role)) {
+				return await getSong(seed.id, provider);
+			}
 			return await processSong(
 				{
 					id: seed.id,
@@ -228,8 +263,17 @@ export async function prepareSeedEmbeddings(
 	);
 
 	throwIfAborted();
+	const lyricSeeds = seeds.filter((s) => usesSeedLyrics(s.role));
+	const lyricProcessed = seeds.flatMap((s, i) =>
+		usesSeedLyrics(s.role) ? [processed[i]] : [],
+	);
+	const allowedLyricIds = matchingSeedIds(
+		lyricSeeds,
+		lyricProcessed,
+		themeFilters,
+	);
 	const seedEmbeddings = await getAndParseSeedEmbeddings(
-		matchingSeedIds(seeds, processed, themeFilters),
+		allowedLyricIds,
 		provider,
 	);
 
@@ -240,7 +284,31 @@ export async function prepareSeedEmbeddings(
 		};
 	}
 
-	return { seedEmbeddings };
+	const allowedLyricSet = new Set(allowedLyricIds);
+	const soundRows: AudioEmbeddableRow[] = [];
+	seeds.forEach((seed, i) => {
+		if (!usesSeedSound(seed.role)) return;
+		if (usesSeedLyrics(seed.role) && !allowedLyricSet.has(seed.id)) return;
+
+		const row = processed[i];
+		if (row) {
+			soundRows.push(row as AudioEmbeddableRow);
+		} else {
+			soundRows.push({
+				id: `ephemeral:${seed.id}`,
+				title: seed.name,
+				artist: seed.artist[0] || 'Unknown Artist',
+				persist: false,
+			});
+		}
+	});
+
+	const syncedAudio = await syncAudioEmbeddings(soundRows, audioBudget, signal);
+	const seedAudioEmbeddings = [...syncedAudio.values()].filter(
+		(pair): pair is AudioEmbeddingPair => Boolean(pair && (pair.mert || pair.clap)),
+	);
+
+	return { seedEmbeddings, seedAudioEmbeddings };
 }
 
 export type ScoringFilters = {
@@ -248,6 +316,9 @@ export type ScoringFilters = {
 	themeFilters?: ThemeFilters;
 	yearRange?: YearRange;
 	paceBudget?: PaceBudget;
+	seedAudioEmbeddings?: AudioEmbeddingPair[];
+	audioBudget?: AudioBudget;
+	ignoreGenre?: boolean;
 };
 
 /** Drops songs whose earliest known release falls outside the range. */
@@ -272,6 +343,9 @@ export async function scoreTracks(
 		themeFilters,
 		yearRange,
 		paceBudget = createPaceBudget(),
+		seedAudioEmbeddings = [],
+		audioBudget = createAudioBudget(),
+		ignoreGenre = false,
 	}: ScoringFilters = {},
 ): Promise<ScoredCandidate[]> {
 	const filtering = hasActiveThemeFilter(themeFilters);
@@ -362,16 +436,30 @@ export async function scoreTracks(
 				: ''),
 	);
 
-	const features = await syncAudioFeatures(
-		kept.map(({ song }) => song),
-		paceBudget,
-		signal,
-	);
+	const [features, audioEmbeddings] = await Promise.all([
+		syncAudioFeatures(
+			kept.map(({ song }) => song),
+			paceBudget,
+			signal,
+		),
+		seedAudioEmbeddings.length > 0
+			? syncAudioEmbeddings(
+					kept.map(({ song }) => song as AudioEmbeddableRow),
+					audioBudget,
+					signal,
+				)
+			: Promise.resolve(new Map<string, AudioEmbeddingPair | null>()),
+	]);
 
 	const ranked = kept
 		.filter(({ name, song }) => !isInstrumental(name, features.get(song.id)))
 		.map(({ song, ...candidate }) => ({
 			...candidate,
+			...scoreAudioAgainstSeeds(
+				audioEmbeddings.get(song.id),
+				seedAudioEmbeddings,
+				{ ignoreGenre },
+			),
 			pace: paceOf(features.get(song.id)),
 		}))
 		.sort(byRankDesc);
@@ -398,8 +486,12 @@ function capPerArtist<T extends { artistName: string }>(ranked: T[]): T[] {
 }
 
 /** The pace-mixed playlist, best-ranked first, before interleaving. */
-function pickPacedTracks<T extends RankedRef>(refs: T[], paceMix: PaceMix): T[] {
-	const ranked = capPerArtist([...refs].sort(byRankDesc));
+function pickPacedTracks<T extends RankedRef>(
+	refs: T[],
+	paceMix: PaceMix,
+	preserveOrder: boolean = false,
+): T[] {
+	const ranked = capPerArtist(preserveOrder ? refs : [...refs].sort(byRankDesc));
 	return pickPaceMix(ranked, paceMix, PLAYLIST_SIZE);
 }
 
@@ -473,6 +565,9 @@ export async function resolveSpotifyTracksToRefs(
 		externalId,
 		maxScore: c.maxScore,
 		hitRatio: c.hitRatio,
+		audioScore: c.audioScore,
+		mertScore: c.mertScore,
+		clapScore: c.clapScore,
 		pace: c.pace,
 		artistName: c.artistName,
 	});
@@ -566,12 +661,28 @@ export async function finalizeTracks(
 	{
 		quotaExhausted,
 		paceMix,
+		soundMix,
+		isDifferentSound,
 		yearRange,
-	}: { quotaExhausted: boolean; paceMix?: PaceMix; yearRange?: YearRange },
+	}: {
+		quotaExhausted: boolean;
+		paceMix?: PaceMix;
+		soundMix?: SoundMix;
+		isDifferentSound?: boolean;
+		yearRange?: YearRange;
+	},
 ): Promise<GenerationResult> {
+	const targetSize = hasPaceMix(paceMix) ? refs.length : PLAYLIST_SIZE;
+	const hasCustomSoundOrder = Boolean(isDifferentSound) || hasSoundMix(soundMix);
+	const pool = isDifferentSound
+		? filterDifferentSound(refs, targetSize, HIT_BONUS)
+		: hasSoundMix(soundMix)
+			? pickAndInterleaveSoundMix(refs, soundMix, targetSize, HIT_BONUS)
+			: [...refs].sort(byRankDesc);
+
 	const selected = hasPaceMix(paceMix)
-		? interleaveByPace(pickPacedTracks(refs, paceMix))
-		: [...refs].sort(byRankDesc).slice(0, PLAYLIST_SIZE);
+		? interleaveByPace(pickPacedTracks(pool, paceMix, hasCustomSoundOrder))
+		: pool.slice(0, PLAYLIST_SIZE);
 
 	const finalTracks = dbMatchesLast(selected).map(toRef);
 

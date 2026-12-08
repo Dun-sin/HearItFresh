@@ -26,7 +26,7 @@ const SEED_ROLE_UI: Record<
 		dot: 'bg-brand',
 		label: 'Similar artists',
 		description:
-			"Also searches artists similar to this song's artists for songs with matching lyrics.",
+			"Also searches artists similar to this song's artists for songs with matching lyrics and sound.",
 	},
 	skipMain: {
 		card: 'border-yellow-400 bg-yellow-400 dark:bg-opacity-20 bg-opacity-10',
@@ -39,7 +39,14 @@ const SEED_ROLE_UI: Record<
 		card: 'border-darkest bg-darkest text-lightest dark:border-lightest',
 		dot: 'bg-darkest dark:ring-1 dark:ring-lightest',
 		label: 'Lyrics only',
-		description: `Only its lyrics are used. Its artists aren't used to find similar ones (at least ${MIN_ARTIST_SEEDS} seeds must include artists).`,
+		description: `Only its lyrics are used. Its sound and artists aren't used (at least ${MIN_ARTIST_SEEDS} seeds must include artists).`,
+	},
+	soundOnly: {
+		card: 'border-sky-500 bg-sky-500 dark:bg-opacity-20 bg-opacity-10',
+		dot: 'bg-sky-500',
+		label: 'Sound only',
+		description:
+			"Only its sound is used (production, beat, vocals). Its lyrics and artists aren't used.",
 	},
 };
 

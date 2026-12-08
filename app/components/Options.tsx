@@ -8,12 +8,19 @@ import AdvancedFilters from './AdvancedFilters';
 import YearFilter from './YearFilter';
 
 const Options = () => {
-	const { setIsNotPopularArtists, selectedArtist, setSelectedArtist } =
-		useOptions();
+	const {
+		setIsNotPopularArtists,
+		selectedArtist,
+		setSelectedArtist,
+		isDifferentSound,
+		setIsDifferentSound,
+		soundMix,
+	} = useOptions();
 	const { provider } = useGeneralState();
 	const [searchOpen, setSearchOpen] = useState(false);
 
 	const artistModeDisabled = provider === 'youtube';
+	const differentSoundDisabled = soundMix !== null;
 
 	return (
 		<div className={`flex flex-col gap-2`}>
@@ -32,6 +39,28 @@ const Options = () => {
 						/>
 
 						<span>Get non-popular artists</span>
+					</label>
+				</div>
+				<div className={`flex items-center pl-4`}>
+					<label
+						htmlFor='differentSound'
+						title={
+							differentSoundDisabled
+								? 'Turn off the Sound split in Advanced filters to use this option'
+								: 'Exclude songs that sound like your seeds'
+						}
+						className={`select-none text-sm flex items-center gap-2 ${differentSoundDisabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
+						<input
+							id='differentSound'
+							type='checkbox'
+							name='differentSound'
+							checked={isDifferentSound}
+							disabled={differentSoundDisabled}
+							onChange={(e) => setIsDifferentSound(e.target.checked)}
+							className='form-checkbox w-4 h-4 text-brand rounded'
+						/>
+
+						<span>Get differently sounding songs</span>
 					</label>
 				</div>
 				{selectedArtist ? (

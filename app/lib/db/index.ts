@@ -324,12 +324,24 @@ export async function getUserHistory(
 export async function getSong(
 	externalId: string,
 	provider: ProviderName = 'spotify',
-): Promise<(Song & { embedding: string | number[] | null }) | null> {
+): Promise<
+	(Song & {
+		embedding: string | number[] | null;
+		clapEmbedding: string | number[] | null;
+		mertEmbedding: string | number[] | null;
+	}) | null
+> {
 	const col = idColumn(provider);
 	const row = await prisma.$queryRawUnsafe<
-		Array<Song & { embedding: string | number[] | null }>
+		Array<
+			Song & {
+				embedding: string | number[] | null;
+				clapEmbedding: string | number[] | null;
+				mertEmbedding: string | number[] | null;
+			}
+		>
 	>(
-		`SELECT id, title, artist, album, lyrics, summary, embedding::text AS embedding, "embeddingVersion", "isComplete", "createdAt", "spotifyId", "youtubeId", themes, "themesRaw", "themesQuestionVersions", "themesDeriveVersion", "audioFeatures", "releaseYear"
+		`SELECT id, title, artist, album, lyrics, summary, embedding::text AS embedding, "embeddingVersion", "isComplete", "createdAt", "spotifyId", "youtubeId", themes, "themesRaw", "themesQuestionVersions", "themesDeriveVersion", "audioFeatures", isrc, "clapEmbedding"::text AS "clapEmbedding", "mertEmbedding"::text AS "mertEmbedding", "audioIntensity", "audioEmbeddingVersion", "releaseYear"
      FROM "Song"
      WHERE "${col}" = $1
      LIMIT 1`,
@@ -351,7 +363,7 @@ export type SongEmbeddingInput = {
 };
 
 const SONG_RETURNING_COLUMNS =
-	'id, title, artist, album, lyrics, summary, "embeddingVersion", "isComplete", "createdAt", "spotifyId", "youtubeId", themes, "themesRaw", "themesQuestionVersions", "themesDeriveVersion", "audioFeatures", "releaseYear"';
+	'id, title, artist, album, lyrics, summary, "embeddingVersion", "isComplete", "createdAt", "spotifyId", "youtubeId", themes, "themesRaw", "themesQuestionVersions", "themesDeriveVersion", "audioFeatures", isrc, "audioIntensity", "audioEmbeddingVersion", "releaseYear"';
 
 export async function addSong(
 	songInput: SpotifyTrack,
@@ -521,6 +533,39 @@ export async function setAudioFeatures(
 	);
 }
 
+export async function setSongAudioEmbeddings(
+	entries: {
+		songId: string;
+		clap: number[] | null;
+		mert: number[] | null;
+		intensity?: { p90_db: number; harshness: number; flux: number } | null;
+		version: number;
+		isrc?: string | null;
+	}[],
+) {
+	if (entries.length === 0) return;
+
+	await prisma.$transaction(
+		entries.map(({ songId, clap, mert, intensity, version, isrc }) =>
+			prisma.$executeRawUnsafe(
+				`UPDATE "Song"
+         SET "clapEmbedding" = COALESCE($1::vector, "clapEmbedding"),
+             "mertEmbedding" = COALESCE($2::vector, "mertEmbedding"),
+             "audioIntensity" = COALESCE($3::jsonb, "audioIntensity"),
+             "audioEmbeddingVersion" = $4,
+             isrc = COALESCE($5, isrc)
+         WHERE id = $6`,
+				clap ? `[${clap.join(',')}]` : null,
+				mert ? `[${mert.join(',')}]` : null,
+				intensity ? JSON.stringify(intensity) : null,
+				version,
+				isrc ?? null,
+				songId,
+			),
+		),
+	);
+}
+
 export async function addEmbeddingToSong(
 	songId: string,
 	embedding: number[],
@@ -584,7 +629,11 @@ export async function findSimilarSongs(
     SELECT nearest.ord AS "seedIndex", nearest.distance,
            s.id, s.title, s.artist, s.album, s.lyrics, s."${col}" AS "externalId",
            s."spotifyId", s.themes, s."themesRaw", s."themesQuestionVersions",
-           s."themesDeriveVersion", s."audioFeatures", s."releaseYear",
+           s."themesDeriveVersion", s."audioFeatures", s.isrc,
+           s."clapEmbedding"::text AS "clapEmbedding",
+           s."mertEmbedding"::text AS "mertEmbedding",
+           s."audioIntensity",
+           s."audioEmbeddingVersion", s."releaseYear",
            s.embedding::text AS embedding, s."embeddingVersion"
     FROM nearest JOIN "Song" s ON s.id = nearest.id
     ORDER BY nearest.ord, nearest.rank

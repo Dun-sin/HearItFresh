@@ -42,6 +42,11 @@ model Song {
   themesQuestionVersions Json?
   themesDeriveVersion    Int?
   audioFeatures          Json?
+  isrc                   String?
+  clapEmbedding          Unsupported("vector")?
+  mertEmbedding          Unsupported("vector")?
+  audioIntensity         Json?
+  audioEmbeddingVersion  Int?
   releaseYear            Int?
 
   @@index([themes], type: Gin)

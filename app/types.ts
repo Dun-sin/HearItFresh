@@ -2,6 +2,7 @@ import { Song } from './generated/prisma';
 import type { ProviderName } from './lib/providers/types';
 import type { ThemeFilters } from './lib/themes/slugs';
 import type { PaceMix } from './lib/pace/mix';
+import type { SoundMix } from './lib/audio/similarity';
 import type { YearRange } from './lib/releaseYear/range';
 import type { SeedRole } from './lib/seedRoles';
 import type { ArtistMatchSummary } from './lib/artistSummary';
@@ -15,8 +16,11 @@ export type {
 export type GenerationOptions = {
 	isNotPopular: boolean;
 	isDifferent: boolean;
+	isDifferentSound?: boolean;
+	ignoreGenre?: boolean;
 	themeFilters?: ThemeFilters;
 	paceMix?: PaceMix;
+	soundMix?: SoundMix;
 	yearRange?: YearRange;
 };
 

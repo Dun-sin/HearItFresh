@@ -85,10 +85,13 @@ const SubmitButton = () => {
 	const {
 		isNotPopularArtists,
 		isDifferentTypesOfArtists,
+		isDifferentSound,
+		ignoreGenre,
 		selectedArtist,
 		setSelectedArtist,
 		themeFilters,
 		paceMix,
+		soundMix,
 		yearRange,
 	} = useOptions();
 
@@ -546,8 +549,11 @@ const SubmitButton = () => {
 					options: {
 						isNotPopular: isNotPopularArtists,
 						isDifferent: isDifferentTypesOfArtists,
+						isDifferentSound: isDifferentSound || undefined,
+						ignoreGenre: ignoreGenre || undefined,
 						themeFilters,
 						paceMix: paceMix ?? undefined,
+						soundMix: isDifferentSound ? undefined : (soundMix ?? undefined),
 						yearRange: hasYearRange(yearRange) ? yearRange : undefined,
 					},
 					artistId: selectedArtist?.id,
@@ -609,8 +615,11 @@ const SubmitButton = () => {
 						options: {
 							isNotPopular: isNotPopularArtists,
 							isDifferent: isDifferentTypesOfArtists,
+							isDifferentSound: isDifferentSound || undefined,
+							ignoreGenre: ignoreGenre || undefined,
 							themeFilters,
 							paceMix: paceMix ?? undefined,
+							soundMix: isDifferentSound ? undefined : (soundMix ?? undefined),
 							yearRange: hasYearRange(yearRange) ? yearRange : undefined,
 						},
 						artistId: selectedArtist?.id,
