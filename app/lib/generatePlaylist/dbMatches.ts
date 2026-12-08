@@ -14,7 +14,7 @@ import {
 	syncAudioEmbeddings,
 	type AudioEmbeddableRow,
 } from '../audio/persist';
-import { scoreAudioAgainstSeeds } from '../audio/similarity';
+import { passesAudioCutoff, scoreAudioAgainstSeeds } from '../audio/similarity';
 import {
 	CUTOFF,
 	byRankDesc,
@@ -58,6 +58,7 @@ async function scoreDbMatches(
 		seedAudioEmbeddings = [],
 		audioBudget = createAudioBudget(),
 		ignoreGenre = false,
+		enforceAudioCutoff = true,
 	}: ScoringFilters,
 ): Promise<DbMatch[]> {
 	const limit = pLimit(EMBED_SYNC_CONCURRENCY);
@@ -102,7 +103,7 @@ async function scoreDbMatches(
 			: Promise.resolve(new Map<string, AudioEmbeddingPair | null>()),
 	]);
 
-	const ranked = matches
+	const scored = matches
 		.filter(({ song }) => !isInstrumental(song.title ?? '', features.get(song.id)))
 		.map(({ song, scored }) => ({
 			provider,
@@ -117,8 +118,13 @@ async function scoreDbMatches(
 			),
 			pace: paceOf(features.get(song.id)),
 			fromDb: true,
-		}))
-		.sort(byRankDesc);
+		}));
+
+	const ranked = (
+		enforceAudioCutoff
+			? scored.filter((m) => passesAudioCutoff(m.audioScore))
+			: scored
+	).sort(byRankDesc);
 
 	return uniqueSongs(
 		ranked,
