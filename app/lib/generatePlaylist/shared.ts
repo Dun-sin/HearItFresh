@@ -2,6 +2,7 @@ import {
 	cacheYoutubeIdForSpotifyId,
 	filterUnclaimedYoutubeIds,
 	getCachedYoutubeIds,
+	getSong,
 	getSongEmbeddings,
 } from '../db';
 import {
@@ -17,7 +18,11 @@ import { getProvider } from '../providers';
 import { hasActiveThemeFilter, passesThemeFilter } from '../themes/filter';
 import { syncSongThemes, type ClassifiableRow } from '../themes/persist';
 import type { ThemeFilters } from '../themes/slugs';
-import type { SeedRole } from '../seedRoles';
+import {
+	usesSeedLyrics,
+	usesSeedSound,
+	type SeedRole,
+} from '../seedRoles';
 import { MIN_SEEDS } from '../seedLimits';
 import type { ArtistMatchSummary } from '../artistSummary';
 import {
@@ -236,9 +241,14 @@ export async function prepareSeedEmbeddings(
 > {
 	const throwIfAborted = createAbortGuard(signal);
 
+	// Only seeds that use lyrics go through lyrics/theme processing; soundOnly
+	// seeds skip lyrics so instrumentals or non-English tracks work seamlessly.
 	const processed = await Promise.all(
 		seeds.map(async (seed) => {
 			throwIfAborted();
+			if (!usesSeedLyrics(seed.role)) {
+				return await getSong(seed.id, provider);
+			}
 			return await processSong(
 				{
 					id: seed.id,
@@ -253,8 +263,19 @@ export async function prepareSeedEmbeddings(
 	);
 
 	throwIfAborted();
-	const allowedIds = matchingSeedIds(seeds, processed, themeFilters);
-	const seedEmbeddings = await getAndParseSeedEmbeddings(allowedIds, provider);
+	const lyricSeeds = seeds.filter((s) => usesSeedLyrics(s.role));
+	const lyricProcessed = seeds.flatMap((s, i) =>
+		usesSeedLyrics(s.role) ? [processed[i]] : [],
+	);
+	const allowedLyricIds = matchingSeedIds(
+		lyricSeeds,
+		lyricProcessed,
+		themeFilters,
+	);
+	const seedEmbeddings = await getAndParseSeedEmbeddings(
+		allowedLyricIds,
+		provider,
+	);
 
 	if (!seeds || seeds.length < MIN_SEEDS || seedEmbeddings.length === 0) {
 		return {
@@ -263,16 +284,26 @@ export async function prepareSeedEmbeddings(
 		};
 	}
 
-	const allowedSet = new Set(allowedIds);
-	const seedRows = processed.filter(
-		(row, i): row is NonNullable<typeof row> =>
-			Boolean(row) && allowedSet.has(seeds[i].id),
-	);
-	const syncedAudio = await syncAudioEmbeddings(
-		seedRows as AudioEmbeddableRow[],
-		audioBudget,
-		signal,
-	);
+	const allowedLyricSet = new Set(allowedLyricIds);
+	const soundRows: AudioEmbeddableRow[] = [];
+	seeds.forEach((seed, i) => {
+		if (!usesSeedSound(seed.role)) return;
+		if (usesSeedLyrics(seed.role) && !allowedLyricSet.has(seed.id)) return;
+
+		const row = processed[i];
+		if (row) {
+			soundRows.push(row as AudioEmbeddableRow);
+		} else {
+			soundRows.push({
+				id: `ephemeral:${seed.id}`,
+				title: seed.name,
+				artist: seed.artist[0] || 'Unknown Artist',
+				persist: false,
+			});
+		}
+	});
+
+	const syncedAudio = await syncAudioEmbeddings(soundRows, audioBudget, signal);
 	const seedAudioEmbeddings = [...syncedAudio.values()].filter(
 		(pair): pair is AudioEmbeddingPair => Boolean(pair && (pair.mert || pair.clap)),
 	);

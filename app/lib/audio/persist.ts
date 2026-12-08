@@ -20,6 +20,8 @@ export type AudioEmbeddableRow = {
 	mertEmbedding?: unknown;
 	audioIntensity?: unknown;
 	audioEmbeddingVersion?: number | null;
+	/** Set to false for ephemeral sound-only seeds that don't have a Song row in DB yet. */
+	persist?: boolean;
 };
 
 /** Lookup time left for audio embedding in one generation run. */
@@ -120,14 +122,16 @@ export async function syncAudioEmbeddings(
 						if (!pair) return;
 
 						results.set(row.id, pair);
-						toPersist.push({
-							songId: row.id,
-							clap: pair.clap,
-							mert: pair.mert,
-							intensity: pair.intensity ?? null,
-							version: AUDIO_EMBEDDING_VERSION,
-							isrc: preview.isrc ?? row.isrc ?? null,
-						});
+						if (row.persist !== false) {
+							toPersist.push({
+								songId: row.id,
+								clap: pair.clap,
+								mert: pair.mert,
+								intensity: pair.intensity ?? null,
+								version: AUDIO_EMBEDDING_VERSION,
+								isrc: preview.isrc ?? row.isrc ?? null,
+							});
+						}
 					} catch (err) {
 						if (signal?.aborted) throw err;
 						if (!budgetSignal.aborted) {
