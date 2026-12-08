@@ -2,20 +2,191 @@
 @tailwind components;
 @tailwind utilities;
 
-/* generated through https://utopia.fyi/type/calculator/ */
 :root {
-  --step--2: clamp(0.55rem, calc(0.47rem + 0.39vw), 0.79rem);
-  --step--1: clamp(0.59rem, calc(0.49rem + 0.49vw), 0.89rem);
-  --step-0: clamp(0.63rem, calc(0.50rem + 0.61vw), 1.00rem);
-  --step-1: clamp(0.67rem, calc(0.52rem + 0.75vw), 1.13rem);
-  --step-2: clamp(0.71rem, calc(0.53rem + 0.91vw), 1.27rem);
-  --step-3: clamp(0.76rem, calc(0.54rem + 1.08vw), 1.42rem);
-  --step-4: clamp(0.81rem, calc(0.55rem + 1.29vw), 1.60rem);
-  --step-5: clamp(0.86rem, calc(0.56rem + 1.53vw), 1.80rem);
+	/* Surface & Ink tokens — Light */
+	--color-canvas: 243 246 245;
+	--color-surface: 255 255 255;
+	--color-surface-subtle: 234 240 238;
+	--color-surface-elevated: 255 255 255;
+	--color-ink: 12 23 20;
+	--color-ink-muted: 78 96 90;
+	--color-ink-faint: 125 142 136;
+	--color-line: 15 29 25;
+
+	/* Brand & Semantic tokens — Light */
+	--color-brand: 13 138 120;
+	--color-brand-hover: 10 116 101;
+	--color-blocked: 212 68 62;
+	--color-caution: 176 111 18;
+
+	/* Motion curves */
+	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+	--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+	--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+	color-scheme: light;
+}
+
+.dark {
+	/* Surface & Ink tokens — Dark */
+	--color-canvas: 9 14 12;
+	--color-surface: 17 25 22;
+	--color-surface-subtle: 24 35 31;
+	--color-surface-elevated: 30 43 38;
+	--color-ink: 241 247 245;
+	--color-ink-muted: 148 168 161;
+	--color-ink-faint: 102 120 114;
+	--color-line: 232 245 240;
+
+	/* Brand & Semantic tokens — Dark */
+	--color-brand: 20 184 160;
+	--color-brand-hover: 34 204 179;
+	--color-blocked: 240 106 100;
+	--color-caution: 229 162 60;
+
+	color-scheme: dark;
+}
+
+@layer base {
+	html {
+		-webkit-tap-highlight-color: transparent;
+		-webkit-text-size-adjust: 100%;
+		overscroll-behavior: none;
+		font-optical-sizing: auto;
+	}
+
+	body {
+		background-color: rgb(var(--color-canvas));
+		color: rgb(var(--color-ink));
+		overscroll-behavior: none;
+		text-rendering: optimizeLegibility;
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+	}
+
+	/* Prevent iOS Safari auto-zoom on coarse pointer devices */
+	@media (pointer: coarse) {
+		input,
+		textarea,
+		select {
+			font-size: 16px;
+		}
+	}
+
+	button,
+	a,
+	[role='button'] {
+		touch-action: manipulation;
+	}
+
+	button,
+	[role='button'] {
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-touch-callout: none;
+	}
+}
+
+/* Scrollbar refinement for inner scroll containers */
+.custom-scrollbar {
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	scrollbar-color: rgb(var(--color-ink-faint) / 0.35) transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+	width: 6px;
+	height: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+	background-color: rgb(var(--color-ink-faint) / 0.35);
+	border-radius: 9999px;
+}
+
+@keyframes panelEnter {
+	from {
+		opacity: 0;
+		transform: translateY(4px) scale(0.99);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes modalEnter {
+	from {
+		opacity: 0;
+		transform: scale(0.96);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+@keyframes backdropEnter {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+.animate-panel-enter {
+	animation: panelEnter 200ms var(--ease-out) both;
+}
+
+.animate-modal-enter {
+	animation: modalEnter 220ms var(--ease-out) both;
+}
+
+.animate-backdrop-enter {
+	animation: backdropEnter 180ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+	.translucent-chrome {
+		backdrop-filter: none !important;
+		-webkit-backdrop-filter: none !important;
+		background-color: rgb(var(--color-canvas)) !important;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.animate-panel-enter,
+	.animate-modal-enter {
+		animation: backdropEnter 160ms ease both;
+	}
+
+	*,
+	*::before,
+	*::after {
+		scroll-behavior: auto !important;
+	}
+}
+
+/* Toastify surface theming */
+.Toastify__toast {
+	border-radius: 16px !important;
+	background: rgb(var(--color-surface-elevated)) !important;
+	color: rgb(var(--color-ink)) !important;
+	box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.24) !important;
+	font-size: 0.875rem !important;
+}
+
+.Toastify__close-button {
+	color: rgb(var(--color-ink-muted)) !important;
 }
 
 @layer utilities {
-  .text-balance {
-    text-wrap: balance;
-  }
+	.text-balance {
+		text-wrap: balance;
+	}
 }

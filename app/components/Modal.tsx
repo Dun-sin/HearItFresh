@@ -1,6 +1,6 @@
 'use client';
 
-import { Icon } from '@iconify/react/dist/iconify.js';
+import { Icon } from '@iconify/react';
 import { ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -8,11 +8,13 @@ const Modal = ({
 	title,
 	onClose,
 	className = '',
+	maxWidthClass = 'sm:max-w-lg',
 	children,
 }: {
 	title: string;
 	onClose: () => void;
 	className?: string;
+	maxWidthClass?: string;
 	children: ReactNode;
 }) => {
 	const [mounted, setMounted] = useState(false);
@@ -31,25 +33,29 @@ const Modal = ({
 
 	// portalled: ancestors like the sticky header create their own stacking context
 	return createPortal(
-		<section
+		<div
 			role='dialog'
 			aria-modal='true'
 			aria-label={title}
 			onClick={onClose}
-			className='h-screen w-screen fixed left-0 top-0 bg-slate-500 bg-opacity-60 z-50 flex items-center justify-center'>
+			className='animate-backdrop-enter fixed inset-0 h-[100dvh] w-screen bg-black/55 backdrop-blur-sm z-50 flex items-center justify-center p-4'>
+			{/* Concentric dialog: outer 32px, padding 12px -> direct children 20px */}
 			<div
 				onClick={(e) => e.stopPropagation()}
-				className={`mt-6 relative bg-lightest dark:bg-darkest w-10/12 sm:w-2/4 rounded p-6 flex flex-col max-h-[90%] min-w-[300px] ${className}`}>
-				<div className='flex items-center justify-between sticky top-0 w-full text-fmd pr-2 pb-2'>
-					<p>{title}</p>
-					<button onClick={onClose} className='flex gap-1 items-center'>
-						<Icon icon='iconoir:cancel' width='20' height='20' />
-						<span>Close</span>
+				className={`animate-modal-enter relative bg-surface text-ink w-full ${maxWidthClass} rounded-[32px] p-3 shadow-popover flex flex-col max-h-[85dvh] overflow-hidden ${className}`}>
+				<div className='flex items-center justify-between gap-3 px-2 pt-1 pb-2 shrink-0'>
+					<h2 className='text-t-md font-semibold text-ink'>{title}</h2>
+					<button
+						type='button'
+						aria-label='Close dialog'
+						onClick={onClose}
+						className='flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] bg-surface-subtle text-ink-muted transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-surface-elevated hover:text-ink active:scale-90'>
+						<Icon icon='material-symbols:close-rounded' className='h-4 w-4' />
 					</button>
 				</div>
 				{children}
 			</div>
-		</section>,
+		</div>,
 		document.body,
 	);
 };

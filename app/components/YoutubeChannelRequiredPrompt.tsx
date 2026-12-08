@@ -6,18 +6,26 @@ const YoutubeChannelRequiredPrompt = ({ onClose }: { onClose: () => void }) => {
 			title='You need a YouTube channel'
 			onClose={onClose}
 			className='gap-4'>
-			<p className='text-fsm text-dark dark:text-gray'>
+			<p className='px-2 text-t-md text-ink-muted'>
 				Your YouTube account is connected, but it doesn&apos;t have a YouTube
 				channel yet. YouTube only lets accounts with a channel save playlists,
 				so HearItFresh can&apos;t create your playlist until you make one.
 			</p>
-			<a
-				href='https://www.youtube.com/create_channel'
-				target='_blank'
-				rel='noopener noreferrer'
-				className='self-start rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-lightest transition-opacity hover:opacity-90'>
-				Create a YouTube channel
-			</a>
+			<div className='flex items-center justify-end gap-2'>
+				<button
+					type='button'
+					onClick={onClose}
+					className='inline-flex h-10 items-center rounded-[12px] bg-surface-subtle px-4 text-t-sm font-medium text-ink-muted transition-colors duration-150 hover:text-ink active:scale-[0.97]'>
+					Close
+				</button>
+				<a
+					href='https://www.youtube.com/create_channel'
+					target='_blank'
+					rel='noopener noreferrer'
+					className='inline-flex h-10 items-center rounded-[12px] bg-brand px-4 text-t-sm font-semibold text-white transition-[background-color,transform] duration-150 ease-ease-out-expo hover:bg-brand-hover active:scale-[0.97]'>
+					Create a YouTube channel
+				</a>
+			</div>
 		</Modal>
 	);
 };

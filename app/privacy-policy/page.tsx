@@ -7,10 +7,12 @@ export const metadata: Metadata = {
 
 const PrivacyPolicyPage = () => {
 	return (
-		<section className='flex flex-col gap-6 max-w-[800px] w-full min-w-[300px] px-5 py-10 leading-relaxed'>
-			<div>
-				<h1 className='text-2xl font-bold'>Privacy Policy</h1>
-				<p className='text-sm opacity-70'>Last updated: September 16, 2026</p>
+		<article className='flex flex-col gap-6 max-w-3xl w-full rounded-[28px] bg-surface p-6 sm:p-8 shadow-card dark:shadow-card-dark text-t-md text-ink-muted [&_h1]:text-ink [&_h2]:text-ink [&_h2]:text-t-md [&_h2]:font-semibold [&_h3]:text-ink [&_h3]:text-t-md [&_h3]:font-medium [&_strong]:text-ink [&_code]:rounded-[6px] [&_code]:bg-surface-subtle [&_code]:px-2 [&_code]:py-0.5 [&_code]:text-t-sm [&_code]:text-ink'>
+			<div className='flex flex-col gap-1'>
+				<h1 className='text-t-lg font-semibold'>Privacy Policy</h1>
+				<p className='text-t-sm text-ink-faint'>
+					Last updated: September 16, 2026
+				</p>
 			</div>
 
 			<p>
@@ -367,7 +369,7 @@ const PrivacyPolicyPage = () => {
 					</a>
 				</p>
 			</div>
-		</section>
+		</article>
 	);
 };
 

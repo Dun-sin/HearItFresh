@@ -6,7 +6,7 @@ import TrackList from './TrackList';
 const ViewPlaylist = ({ handleClick }: { handleClick: () => void }) => {
 	return (
 		<PlaylistViewProvider>
-			<Modal title='Edit Playlist Generated' onClose={handleClick}>
+			<Modal title='Generated Playlist' onClose={handleClick} className='gap-4'>
 				<TrackList />
 				<StartedEditing />
 			</Modal>

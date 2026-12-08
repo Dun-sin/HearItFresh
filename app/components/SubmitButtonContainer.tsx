@@ -14,7 +14,6 @@ const SubmitButtionContainer = ({
 	errorMessage,
 	canRetry,
 	btnText,
-	btnClass,
 	disabled,
 	startedAt,
 	artistName,
@@ -36,7 +35,7 @@ const SubmitButtionContainer = ({
 
 	if (loading) {
 		return (
-			<div className='flex flex-col items-center gap-3 w-full'>
+			<div className='animate-panel-enter flex flex-col items-center gap-4 w-full rounded-[32px] bg-surface p-6 shadow-card dark:shadow-card-dark'>
 				{startedAt ? (
 					<GenerationCountdown startedAt={startedAt} artistName={artistName} />
 				) : (
@@ -44,9 +43,10 @@ const SubmitButtionContainer = ({
 				)}
 				{onCancel && (
 					<button
+						type='button'
 						onClick={onCancel}
-						className='text-sm text-gray-400 hover:text-red-400 transition-colors underline underline-offset-2'>
-						Cancel
+						className='h-8 rounded-[12px] px-3 text-t-sm font-medium text-ink-muted transition-colors duration-150 hover:bg-surface-subtle hover:text-blocked active:scale-95'>
+						Cancel generation
 					</button>
 				)}
 			</div>
@@ -54,27 +54,39 @@ const SubmitButtionContainer = ({
 	}
 
 	if (failed) {
+		/* Concentric error card: outer 24px, padding 8px -> button 16px */
 		return (
-			<div className='flex flex-col items-center gap-3 w-full'>
-				<p className='text-sm text-red-400 text-center'>{errorMessage}</p>
+			<div className='animate-panel-enter flex flex-col items-center gap-3 w-full rounded-[24px] bg-blocked/[0.1] p-2'>
+				<p className='px-2 pt-2 text-t-md text-blocked text-center'>
+					{errorMessage}
+				</p>
 				<button
-					className='bg-brand text-lightest rounded p-3 w-full hover:bg-opacity-85 transition-all'
+					type='button'
+					className='h-12 w-full rounded-[16px] bg-brand px-4 text-t-md font-semibold text-white transition-[background-color,transform] duration-150 ease-ease-out-expo hover:bg-brand-hover active:scale-[0.985]'
 					onClick={canRetry ? handleSubmit : onReset}>
-					{canRetry ? 'Try Again' : 'Start a New Generation'}
+					{canRetry ? 'Try again' : 'Start a new generation'}
 				</button>
 			</div>
 		);
 	}
 
+	if (buttonClick) return null;
+
+	/* Sticky action bar: sticks to bottom when below fold and right under the header when scrolled past */
 	return (
-		!buttonClick && (
+		<div className='sticky top-[72px] bottom-4 z-20 w-full rounded-[24px] bg-canvas/85 p-2 backdrop-blur-xl ring-1 ring-line/[0.06] shadow-card dark:shadow-card-dark'>
 			<button
-				className={`${btnClass ?? 'bg-brand text-lightest'} rounded p-3 w-full hover:bg-opacity-85 transition-all ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+				type='button'
+				className={`h-12 w-full rounded-[16px] px-6 text-t-md font-semibold transition-[background-color,transform,opacity] duration-150 ease-ease-out-expo focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
+					disabled
+						? 'bg-surface-subtle text-ink-faint cursor-not-allowed'
+						: 'bg-brand text-white shadow-sm hover:bg-brand-hover active:scale-[0.985]'
+				}`}
 				onClick={handleSubmit}
 				disabled={disabled}>
-				{btnText ?? 'Generate Playlist'}
+				{btnText ?? 'Generate playlist'}
 			</button>
-		)
+		</div>
 	);
 };
 

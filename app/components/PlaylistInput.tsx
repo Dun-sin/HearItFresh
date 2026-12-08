@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useEffect } from 'react';
+import { Icon } from '@iconify/react';
 
+import ScrollFade from './ScrollFade';
 import { useGeneralState } from '@/app/context/generalStateContext';
 import { useInput } from '@/app/context/inputContext';
 import { useLoading } from '@/app/context/loadingContext';
@@ -15,35 +17,45 @@ import {
 import { MIN_ARTIST_SEEDS, MIN_SEEDS } from '@/app/lib/seedLimits';
 
 const UNSELECTED_CLASS =
-	'border-gray dark:border-opacity-30 border-opacity-30 hover:border-brand hover:border-opacity-50';
+	'bg-surface hover:bg-surface-elevated ring-1 ring-inset ring-line/[0.06]';
 
 const SEED_ROLE_UI: Record<
 	SeedRole,
-	{ card: string; dot: string; label: string; description: string }
+	{
+		card: string;
+		dot: string;
+		badge: string;
+		label: string;
+		description: string;
+	}
 > = {
 	expand: {
-		card: 'border-brand bg-brand dark:bg-opacity-20 bg-opacity-10',
+		card: 'bg-brand/[0.12] ring-1 ring-inset ring-brand/60',
 		dot: 'bg-brand',
+		badge: 'bg-brand/15 text-brand',
 		label: 'Similar artists',
 		description:
 			"Also searches artists similar to this song's artists for songs with matching lyrics and sound.",
 	},
 	skipMain: {
-		card: 'border-yellow-400 bg-yellow-400 dark:bg-opacity-20 bg-opacity-10',
-		dot: 'bg-yellow-400',
+		card: 'bg-amber-500/[0.12] ring-1 ring-inset ring-amber-500/60',
+		dot: 'bg-amber-500',
+		badge: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
 		label: 'Features only',
 		description:
 			'Same, but only starts from the featured artists, not the main one.',
 	},
 	skipAll: {
-		card: 'border-darkest bg-darkest text-lightest dark:border-lightest',
-		dot: 'bg-darkest dark:ring-1 dark:ring-lightest',
+		card: 'bg-fuchsia-500/[0.12] ring-1 ring-inset ring-fuchsia-500/60',
+		dot: 'bg-fuchsia-500',
+		badge: 'bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300',
 		label: 'Lyrics only',
 		description: `Only its lyrics are used. Its sound and artists aren't used (at least ${MIN_ARTIST_SEEDS} seeds must include artists).`,
 	},
 	soundOnly: {
-		card: 'border-sky-500 bg-sky-500 dark:bg-opacity-20 bg-opacity-10',
+		card: 'bg-sky-500/[0.12] ring-1 ring-inset ring-sky-500/60',
 		dot: 'bg-sky-500',
+		badge: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
 		label: 'Sound only',
 		description:
 			"Only its sound is used (production, beat, vocals). Its lyrics and artists aren't used.",
@@ -63,7 +75,7 @@ const PlaylistInput = () => {
 		seedRoles,
 		clickSeed,
 		removeSeed,
-		clearSeeds,
+		clearSelection,
 		selectAllSeeds,
 	} = useSeedSongs();
 
@@ -78,6 +90,9 @@ const PlaylistInput = () => {
 		selectedSeedIds.size >= MIN_SEEDS &&
 		artistSeedCount < MIN_ARTIST_SEEDS;
 
+	const seedCountReady =
+		selectedSeedIds.size >= MIN_SEEDS && selectedSeedIds.size <= 10;
+
 	useEffect(() => {
 		if (spotifyPlaylist && spotifyPlaylist.current) {
 			spotifyPlaylist.current.disabled = loading;
@@ -85,143 +100,239 @@ const PlaylistInput = () => {
 	}, [loading, spotifyPlaylist]);
 
 	return (
-		<div className='flex flex-col w-full gap-4'>
-			<label htmlFor='spotifyPlaylist' className={`flex flex-col w-full`}>
-				<span className={`w-full`}>
-					<span className={`w-full flex items-center gap-2`}>
-						<h2 className={`text-fmd md:text-fsm`}>
-							Enter a Spotify or YouTube Music Playlist Link
-							{isArtistMode && (
-								<span className='text-gray font-normal'> (optional)</span>
-							)}
-						</h2>
+		<div className='flex flex-col w-full gap-3'>
+			<div className='flex flex-col gap-2 w-full'>
+				<div className='flex flex-wrap items-center justify-between gap-2 px-2 pt-1'>
+					<label
+						htmlFor='spotifyPlaylist'
+						className='flex items-center gap-2 text-t-md font-semibold text-ink'>
+						<span>Playlist link</span>
+						{isArtistMode && (
+							<span className='rounded-[8px] bg-surface-subtle px-2 py-0.5 text-t-sm font-normal text-ink-muted'>
+								Optional
+							</span>
+						)}
+					</label>
+
+					<div className='flex items-center gap-2'>
+						{extractedSongs.length === 0 && (
+							<span className='hidden sm:inline text-t-sm text-ink-muted'>
+								Paste a Spotify or YouTube Music link to pick seed songs
+							</span>
+						)}
 						<span
-							className='relative flex items-center group cursor-help'
-							aria-label='Upload a playlist to select songs for lyrics matching'>
-							<svg
-								xmlns='http://www.w3.org/2000/svg'
-								viewBox='0 0 20 20'
-								fill='currentColor'
-								className='w-4 h-4 text-gray dark:text-gray hover:text-brand transition-colors'>
-								<path
-									fillRule='evenodd'
-									d='M18 10A8 8 0 1 1 2 10a8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a1 1 0 0 0 0 2v3a1 1 0 0 0 1 1h1a1 1 0 1 0 0-2v-3a1 1 0 0 0-1-1H9Z'
-									clipRule='evenodd'
-								/>
-							</svg>
-							<span className='pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-max max-w-[220px] rounded bg-darkest text-lightest text-fxs px-2 py-1 opacity-0 group-hover:opacity-100 transition-opacity z-10'>
-								Upload a playlist to select songs for lyrics matching
+							className='relative flex items-center group cursor-help shrink-0'
+							aria-label='Upload a playlist to select songs for matching'>
+							<Icon
+								icon='material-symbols:info-outline-rounded'
+								className='h-4 w-4 text-ink-faint transition-colors duration-150 group-hover:text-brand'
+							/>
+							<span className='pointer-events-none absolute right-0 bottom-full mb-2 w-60 rounded-[12px] bg-surface-elevated p-3 text-t-sm text-ink shadow-popover opacity-0 scale-95 origin-bottom-right transition-[opacity,transform] duration-150 ease-ease-out-expo group-hover:opacity-100 group-hover:scale-100 z-20'>
+								Paste any public Spotify or YouTube Music playlist link to pick
+								5–10 seed tracks and discover matching songs.
 							</span>
 						</span>
-					</span>
-					<h3 className='dark:text-gray text-dark text-fsm md:text-fxs'>
-						e.g https://open.spotify.com/playlist/3d4.. or
-						https://music.youtube.com/playlist?list=34..
-					</h3>
+					</div>
+				</div>
+
+				{/* Concentric inside 32px card with 12px padding -> 20px */}
+				<div className='relative flex items-center'>
+					<Icon
+						icon='material-symbols:link-rounded'
+						className='pointer-events-none absolute left-4 h-5 w-5 text-ink-faint'
+					/>
 					<input
-						type='text'
+						id='spotifyPlaylist'
+						type='url'
+						inputMode='url'
+						autoCapitalize='none'
+						autoCorrect='off'
+						spellCheck={false}
 						name='spotifyPlaylist'
-						className='h-8 rounded p-2 outline-none border-2 focus:border-brand w-full text-darkest'
+						placeholder='Paste a Spotify or YouTube Music playlist link...'
+						className='h-12 w-full rounded-[20px] border-0 bg-surface-subtle pl-11 pr-4 text-t-md text-ink placeholder:text-ink-faint ring-1 ring-inset ring-line/[0.08] transition-[background-color,box-shadow] duration-150 ease-ease-out-expo focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand disabled:opacity-55 disabled:cursor-not-allowed'
 						ref={spotifyPlaylist}
 						onChange={(e) => setPlaylistLink(e.target.value)}
 						aria-label='playlistLink'
 					/>
-				</span>
-			</label>
-			{errorMessages.notCorrectSpotifyLink === true && (
-				<p className='text-fsm text-red-500'>
-					Not a correct Spotify or YouTube Music playlist link
-				</p>
-			)}
+				</div>
+
+				{errorMessages.notCorrectSpotifyLink === true && (
+					<p
+						role='alert'
+						className='flex items-center gap-2 px-2 text-t-sm font-medium text-blocked'>
+						<Icon
+							icon='material-symbols:error-outline-rounded'
+							className='h-4 w-4 shrink-0'
+						/>
+						Not a valid Spotify or YouTube Music playlist link
+					</p>
+				)}
+			</div>
 
 			{extractedSongs.length > 0 && (
-				<div className='flex flex-col gap-2 w-full animate-fade-in'>
-					<h3 className='text-fmd font-bold'>
-						Select Seed Songs (5-10
-						{isArtistMode && <span className='font-normal'>, optional</span>})
-					</h3>
-					<p className='text-fsm text-gray dark:text-gray'>
-						{selectedSeedIds.size} selected. We use these to find lyrically
-						similar songs.
-					</p>
+				/* Concentric tray: outer 20px (32 - 12), padding 8px -> inner cards 12px */
+				<div className='animate-panel-enter flex flex-col gap-3 rounded-[20px] bg-surface-subtle p-2'>
+					<div className='flex flex-wrap items-start justify-between gap-2 px-2 pt-2'>
+						<div className='flex flex-col gap-1'>
+							<h3 className='text-t-md font-semibold text-ink'>
+								Select seed songs{' '}
+								<span className='font-normal text-ink-muted'>
+									(5–10{isArtistMode ? ', optional' : ''})
+								</span>
+							</h3>
+							<p className='text-t-sm text-ink-muted'>
+								We use these to find lyrically and sonically similar tracks.
+							</p>
+						</div>
+
+						<span
+							className={`inline-flex items-center rounded-[12px] px-3 py-1 text-t-sm font-semibold tabular-nums transition-colors duration-150 ${
+								seedCountReady
+									? 'bg-brand/15 text-brand'
+									: 'bg-surface text-ink-muted'
+							}`}>
+							{selectedSeedIds.size} / 10 selected
+						</span>
+					</div>
+
 					{needsMoreArtistSeeds && (
-						<p className='text-fxs text-red-500'>
-							At least {MIN_ARTIST_SEEDS} selected songs must include artists to
-							find related music ({artistSeedCount}/{MIN_ARTIST_SEEDS}). Tap a
-							&ldquo;Lyrics only&rdquo; song to switch it back or add another
-							seed.
-						</p>
-					)}
-					{!isArtistMode && (
-						<div className='flex flex-wrap items-center gap-x-3 gap-y-1 text-fxs'>
-							<span className='text-gray'>Tap again to switch:</span>
-							{SEED_ROLES.map((role) => (
-								<span key={role} className='flex items-center gap-1'>
-									<span
-										className={`w-2.5 h-2.5 rounded-full ${SEED_ROLE_UI[role].dot}`}
-									/>
-									{SEED_ROLE_UI[role].label}
-								</span>
-							))}
-							<span
-								className='relative flex items-center group cursor-help'
-								aria-label='What the seed colours mean'>
-								<svg
-									xmlns='http://www.w3.org/2000/svg'
-									viewBox='0 0 20 20'
-									fill='currentColor'
-									className='w-4 h-4 text-gray dark:text-gray hover:text-brand transition-colors'>
-									<path
-										fillRule='evenodd'
-										d='M18 10A8 8 0 1 1 2 10a8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a1 1 0 0 0 0 2v3a1 1 0 0 0 1 1h1a1 1 0 1 0 0-2v-3a1 1 0 0 0-1-1H9Z'
-										clipRule='evenodd'
-									/>
-								</svg>
-								<span className='pointer-events-none absolute right-0 bottom-full mb-2 w-max max-w-[240px] rounded bg-darkest text-lightest text-fxs px-2 py-1 opacity-0 group-hover:opacity-100 transition-opacity z-10 flex flex-col gap-1'>
-									{SEED_ROLES.map((role) => (
-										<span key={role}>
-											<span className='font-bold'>
-												{SEED_ROLE_UI[role].label}:
-											</span>{' '}
-											{SEED_ROLE_UI[role].description}
-										</span>
-									))}
-								</span>
+						<div
+							role='alert'
+							className='flex items-start gap-2 rounded-[12px] bg-blocked/10 p-3 text-t-sm text-blocked'>
+							<Icon
+								icon='material-symbols:warning-outline-rounded'
+								className='h-4 w-4 shrink-0 mt-0.5'
+							/>
+							<span>
+								At least {MIN_ARTIST_SEEDS} selected songs must include artists
+								to find related music ({artistSeedCount}/{MIN_ARTIST_SEEDS}).
+								Tap a &ldquo;Lyrics only&rdquo; or &ldquo;Sound only&rdquo; song
+								to switch it back or add another seed.
 							</span>
 						</div>
 					)}
-					<div className='flex justify-between items-center mb-2 mt-2'>
-						<div className='flex gap-4'>
+
+					<div className='flex flex-wrap items-center justify-between gap-2 px-2'>
+						{!isArtistMode ? (
+							<div className='flex flex-wrap items-center gap-3 text-t-sm text-ink-muted'>
+								<span className='text-ink-faint'>Tap again to cycle:</span>
+								{SEED_ROLES.map((role) => (
+									<span key={role} className='inline-flex items-center gap-1'>
+										<span
+											className={`h-2 w-2 rounded-full ${SEED_ROLE_UI[role].dot}`}
+										/>
+										<span>{SEED_ROLE_UI[role].label}</span>
+									</span>
+								))}
+								<span
+									className='relative inline-flex items-center group cursor-help'
+									aria-label='What the seed colours mean'>
+									<Icon
+										icon='material-symbols:info-outline-rounded'
+										className='h-4 w-4 text-ink-faint transition-colors duration-150 group-hover:text-brand'
+									/>
+									<span className='pointer-events-none absolute left-0 sm:left-auto sm:right-0 bottom-full mb-2 w-64 rounded-[12px] bg-surface-elevated p-3 text-t-sm text-ink shadow-popover opacity-0 scale-95 transition-[opacity,transform] duration-150 ease-ease-out-expo group-hover:opacity-100 group-hover:scale-100 z-20 flex flex-col gap-2'>
+										{SEED_ROLES.map((role) => (
+											<span key={role}>
+												<span className='font-semibold'>
+													{SEED_ROLE_UI[role].label}:
+												</span>{' '}
+												<span className='text-ink-muted'>
+													{SEED_ROLE_UI[role].description}
+												</span>
+											</span>
+										))}
+									</span>
+								</span>
+							</div>
+						) : (
+							<div />
+						)}
+
+						<div className='flex items-center gap-2'>
 							<button
 								onClick={selectAllSeeds}
-								className='text-brand text-fsm hover:underline font-bold'
-								type='button'>
+								type='button'
+								className='h-8 rounded-[12px] bg-surface px-3 text-t-sm font-medium text-ink transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:text-brand active:scale-[0.97]'>
 								Select 10
 							</button>
 							<button
-								onClick={clearSeeds}
-								className='text-brand text-fsm hover:underline font-bold'
-								type='button'>
-								Clear selection
+								onClick={clearSelection}
+								disabled={selectedSeedIds.size === 0}
+								type='button'
+								className='h-8 rounded-[12px] px-3 text-t-sm font-medium text-ink-muted transition-[background-color,color,transform,opacity] duration-150 ease-ease-out-expo hover:bg-surface hover:text-ink active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed'>
+								Clear
 							</button>
 						</div>
-						<div className='text-brand text-fsm font-bold'>
-							Selected: {selectedSeedIds.size}/10
-						</div>
 					</div>
-					<div className='grid grid-cols-2 gap-2 overflow-y-auto max-h-80 p-1 custom-scrollbar'>
+
+					<ScrollFade
+						orientation='vertical'
+						fadeColor='surface-subtle'
+						className='rounded-[12px]'
+						scrollClassName='grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[340px]'>
 						{extractedSongs.map((song) => {
 							const selected = seedRoles.has(song.id);
 							const role = isArtistMode ? undefined : seedRoles.get(song.id);
+							const roleUi = SEED_ROLE_UI[role ?? 'expand'];
+
 							return (
+								/* Concentric seed card: outer 12px, uniform padding 4px -> artwork & X button 8px */
 								<div
 									key={song.id}
+									role='button'
+									tabIndex={0}
 									onClick={() => {
 										if (isArtistMode && selected) return;
 										clickSeed(song.id);
 									}}
-									title={role ? SEED_ROLE_UI[role].description : undefined}
-									className={`relative cursor-pointer rounded p-2 flex flex-col items-center text-center gap-1 border-2 transition-all select-none ${selected ? SEED_ROLE_UI[role ?? 'expand'].card : UNSELECTED_CLASS}`}>
+									onKeyDown={(e) => {
+										if (e.key === 'Enter' || e.key === ' ') {
+											e.preventDefault();
+											if (isArtistMode && selected) return;
+											clickSeed(song.id);
+										}
+									}}
+									title={role ? roleUi.description : undefined}
+									className={`group relative cursor-pointer rounded-[12px] p-1 flex items-center gap-3 text-left transition-[background-color,box-shadow,transform] duration-150 ease-ease-out-expo active:scale-[0.985] select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
+										selected ? roleUi.card : UNSELECTED_CLASS
+									}`}>
+									{song.image ? (
+										<img
+											src={song.image}
+											alt={song.name}
+											loading='lazy'
+											className='h-12 w-12 shrink-0 rounded-[8px] object-cover bg-surface-subtle'
+										/>
+									) : (
+										<div className='h-12 w-12 shrink-0 rounded-[8px] bg-surface-subtle flex items-center justify-center text-ink-faint'>
+											<Icon
+												icon='material-symbols:music-note-rounded'
+												className='h-5 w-5'
+											/>
+										</div>
+									)}
+
+									<div className='min-w-0 flex-1 pr-2 py-1 flex flex-col gap-1'>
+										<span className='text-t-md font-medium text-ink truncate leading-tight'>
+											{song.name}
+										</span>
+										<span className='text-t-sm text-ink-muted truncate leading-tight'>
+											{song.artist.join(', ')}
+										</span>
+										{role && role !== 'expand' && (
+											<span
+												className={`inline-flex w-fit items-center gap-1 rounded-[4px] px-2 py-0.5 text-t-sm font-medium leading-tight ${roleUi.badge}`}>
+												<span
+													className={`h-1.5 w-1.5 rounded-full ${roleUi.dot}`}
+												/>
+												{roleUi.label}
+											</span>
+										)}
+									</div>
+
+									{/* Hover-only X button (not stuck visible on click focus) */}
 									{selected && (
 										<button
 											type='button'
@@ -230,32 +341,17 @@ const PlaylistInput = () => {
 												removeSeed(song.id);
 											}}
 											aria-label={`Remove ${song.name} from seeds`}
-											className='absolute top-1 right-1 w-5 h-5 flex items-center justify-center rounded-full bg-lightest text-darkest shadow hover:bg-red-500 hover:text-lightest transition-colors'>
-											<span className='icon-[uil--times] text-fsm' />
+											className='absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-[8px] bg-surface text-ink-muted shadow-sm opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto [@media(hover:none)_and_(pointer:coarse)]:opacity-100 [@media(hover:none)_and_(pointer:coarse)]:pointer-events-auto transition-[opacity,background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-blocked hover:text-white active:scale-90'>
+											<Icon
+												icon='material-symbols:close-rounded'
+												className='h-4 w-4'
+											/>
 										</button>
-									)}
-									{song.image && (
-										<img
-											src={song.image}
-											alt={song.name}
-											className='w-16 h-16 object-cover rounded shadow'
-										/>
-									)}
-									<span className='text-fxs font-bold break-all line-clamp-2 w-full mt-1'>
-										{song.name}
-									</span>
-									<span className='text-fxs text-gray line-clamp-1 w-full'>
-										{song.artist.join(', ')}
-									</span>
-									{role && (
-										<span className='text-fxs font-bold'>
-											{SEED_ROLE_UI[role].label}
-										</span>
 									)}
 								</div>
 							);
 						})}
-					</div>
+					</ScrollFade>
 				</div>
 			)}
 		</div>

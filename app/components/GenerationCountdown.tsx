@@ -29,24 +29,27 @@ const GenerationCountdown = ({
 				: 'Listening to your picks and building your playlist'
 			: 'Turns out this one needs a little more time than we guessed';
 
-	const progress = ((CYCLE_MS - remainingMs) / CYCLE_MS) * 100;
+	const progress = Math.min(
+		100,
+		Math.max(0, ((CYCLE_MS - remainingMs) / CYCLE_MS) * 100),
+	);
 
 	return (
-		<div className='flex flex-col items-center gap-3 w-full'>
+		<div className='flex flex-col items-center gap-4 w-full'>
 			<Loading loadingMessage={headline} />
 
-			<span className='text-f2xl font-semibold tabular-nums'>
+			<span className='text-t-lg font-semibold text-ink tabular-nums'>
 				{formatTime(remainingMs)}
 			</span>
 
-			<div className='w-full max-w-sm h-1 rounded-full bg-gray bg-opacity-30 overflow-hidden'>
+			<div className='w-full max-w-xs h-2 rounded-full bg-surface-subtle overflow-hidden'>
 				<div
-					className='h-full bg-brand transition-all duration-1000 ease-linear'
+					className='h-full rounded-full bg-brand transition-[width] duration-1000 ease-linear'
 					style={{ width: `${progress}%` }}
 				/>
 			</div>
 
-			<p className='text-fsm text-gray dark:text-gray text-center max-w-sm'>
+			<p className='text-t-sm text-ink-muted text-center max-w-sm'>
 				Feel free to close this page and come back — we&apos;ll pick up right
 				where we left off.
 			</p>

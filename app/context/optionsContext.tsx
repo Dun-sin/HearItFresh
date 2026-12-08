@@ -1,10 +1,17 @@
 'use client';
 
-import React, { ReactNode, createContext, useContext, useState } from 'react';
-import type {
-	ThemeFilterState,
-	ThemeFilters,
-	ThemeSlug,
+import React, {
+	ReactNode,
+	createContext,
+	useContext,
+	useEffect,
+	useState,
+} from 'react';
+import {
+	isThemeSlug,
+	type ThemeFilterState,
+	type ThemeFilters,
+	type ThemeSlug,
 } from '@/app/lib/themes/slugs';
 import type { PaceMix } from '@/app/lib/pace/mix';
 import type { SoundMix } from '@/app/lib/audio/similarity';
@@ -44,6 +51,59 @@ interface OptionsContextProps {
 	setYearRange: (range: YearRange) => void;
 }
 
+const ADVANCED_STORAGE_KEY = 'hearitfresh-advanced-options-v1';
+
+interface StoredAdvancedOptions {
+	themeFilters?: ThemeFilters;
+	paceMix?: PaceMix | null;
+	soundMix?: SoundMix | null;
+	ignoreGenre?: boolean;
+}
+
+function parseStoredAdvancedOptions(raw: string | null): StoredAdvancedOptions {
+	if (!raw) return {};
+	try {
+		const parsed = JSON.parse(raw);
+		if (!parsed || typeof parsed !== 'object') return {};
+
+		const cleanThemes: ThemeFilters = {};
+		if (parsed.themeFilters && typeof parsed.themeFilters === 'object') {
+			for (const [slug, state] of Object.entries(parsed.themeFilters)) {
+				if (isThemeSlug(slug) && state === 'restrict') {
+					cleanThemes[slug] = 'restrict';
+				}
+			}
+		}
+
+		const paceMix =
+			parsed.paceMix &&
+			typeof parsed.paceMix.fast === 'number' &&
+			parsed.paceMix.fast >= 0 &&
+			parsed.paceMix.fast <= 100
+				? { fast: parsed.paceMix.fast }
+				: null;
+
+		const soundMix =
+			parsed.soundMix &&
+			typeof parsed.soundMix.similar === 'number' &&
+			parsed.soundMix.similar >= 0 &&
+			parsed.soundMix.similar <= 100
+				? { similar: parsed.soundMix.similar }
+				: null;
+
+		const ignoreGenre = Boolean(parsed.ignoreGenre);
+
+		return {
+			themeFilters: cleanThemes,
+			paceMix,
+			soundMix,
+			ignoreGenre,
+		};
+	} catch {
+		return {};
+	}
+}
+
 const OptionsContext = createContext<OptionsContextProps | undefined>(
 	undefined,
 );
@@ -62,6 +122,40 @@ const OptionsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 		useState<boolean>(false);
 	const [soundMix, setSoundMixState] = useState<SoundMix | null>(null);
 	const [ignoreGenre, setIgnoreGenre] = useState<boolean>(false);
+	const [yearRange, setYearRange] = useState<YearRange>({});
+
+	const [isHydrated, setIsHydrated] = useState(false);
+
+	useEffect(() => {
+		try {
+			const stored = parseStoredAdvancedOptions(
+				localStorage.getItem(ADVANCED_STORAGE_KEY),
+			);
+			if (stored.themeFilters) setThemeFilters(stored.themeFilters);
+			if (stored.paceMix !== undefined) setPaceMix(stored.paceMix);
+			if (stored.soundMix !== undefined) setSoundMixState(stored.soundMix);
+			if (stored.ignoreGenre !== undefined) setIgnoreGenre(stored.ignoreGenre);
+		} catch {
+			// Ignore storage errors in restricted contexts
+		} finally {
+			setIsHydrated(true);
+		}
+	}, []);
+
+	useEffect(() => {
+		if (!isHydrated) return;
+		try {
+			const payload: StoredAdvancedOptions = {
+				themeFilters,
+				paceMix,
+				soundMix,
+				ignoreGenre,
+			};
+			localStorage.setItem(ADVANCED_STORAGE_KEY, JSON.stringify(payload));
+		} catch {
+			// Ignore storage errors
+		}
+	}, [isHydrated, themeFilters, paceMix, soundMix, ignoreGenre]);
 
 	const setIsDifferentSound = (value: boolean) => {
 		setIsDifferentSoundState(value);
@@ -72,7 +166,6 @@ const OptionsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 		setSoundMixState(mix);
 		if (mix) setIsDifferentSoundState(false);
 	};
-	const [yearRange, setYearRange] = useState<YearRange>({});
 
 	const setThemeFiltersFor = (
 		themes: readonly ThemeSlug[],
