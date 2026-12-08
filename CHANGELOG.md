@@ -1,3 +1,26 @@
+# [1.58.0](https://github.com/Dun-sin/HearItFresh/compare/v1.57.0...v1.58.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* handle duplicate playlist tracks and enforce minimum artist seeds ([7aa5c4f](https://github.com/Dun-sin/HearItFresh/commit/7aa5c4f468168b42e51310e9d1ce916fc24d21a3))
+
+
+### Features
+
+* audio similarity ([#57](https://github.com/Dun-sin/HearItFresh/issues/57)) ([68b2c1a](https://github.com/Dun-sin/HearItFresh/commit/68b2c1a9ed16c431667d95fb69267ee6e866d964))
+* enhance song embedding process and versioning ([ca68cc2](https://github.com/Dun-sin/HearItFresh/commit/ca68cc2428f8e06ee8ed753ba08219decb3dd69f))
+* make deezer return more artists and filter popular artists before going to spotify ([ff376fa](https://github.com/Dun-sin/HearItFresh/commit/ff376fae075f6a92f35a404fe209053e539b67c1))
+* make playlist delete a cron ([a5cd388](https://github.com/Dun-sin/HearItFresh/commit/a5cd388bba40eff069995544aa40da09f67e7b93))
+* make the app run faster by making some things run in parallel ([c625b13](https://github.com/Dun-sin/HearItFresh/commit/c625b13d14e1191740965aef0736b8ecbb6d76a3))
+* make the date filter happen on song selection and not eliminating it later on ([9ca029f](https://github.com/Dun-sin/HearItFresh/commit/9ca029fac712084aad45e45b7738da20057c6909))
+* tweak threshold ([5421762](https://github.com/Dun-sin/HearItFresh/commit/5421762b4c4e0a4642e6b4c8b4f377248c40f31f))
+
+
+### Performance Improvements
+
+* parallelize song processing, batch chunk embeddings, and collapse song writes ([90dc0f0](https://github.com/Dun-sin/HearItFresh/commit/90dc0f0d2c13aaab9798c542e2bda4bc1e09da6e))
+
 # [1.57.0](https://github.com/Dun-sin/HearItFresh/compare/v1.56.0...v1.57.0) (2026-10-22)
 
 
