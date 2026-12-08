@@ -1,15 +1,32 @@
+import ScrollFade from '../ScrollFade';
 import TrackListItem from './TrackListItem';
 import { usePlaylistView } from '@/app/context/PlaylistViewContext';
 
 const TrackList = () => {
 	const { showingTracks } = usePlaylistView();
 
+	if (showingTracks.length === 0) {
+		return (
+			<div className='rounded-[20px] bg-surface-subtle p-8 text-center text-t-md text-ink-muted'>
+				No tracks remaining in this list.
+			</div>
+		);
+	}
+
+	/* Concentric tray: outer 20px (32 - 12), padding 8px -> inner rows 12px */
 	return (
-		<ul className='h-96 overflow-y-scroll px-4 list-decimal flex flex-col gap-2'>
-			{showingTracks.map((item) => {
-				return <TrackListItem item={item} key={item.id} />;
-			})}
-		</ul>
+		<div className='rounded-[20px] bg-surface-subtle p-2'>
+			<ScrollFade
+				as='ul'
+				orientation='vertical'
+				fadeColor='surface-subtle'
+				className='rounded-[12px]'
+				scrollClassName='max-h-[55vh] flex flex-col gap-1'>
+				{showingTracks.map((item) => (
+					<TrackListItem item={item} key={item.id} />
+				))}
+			</ScrollFade>
+		</div>
 	);
 };
 

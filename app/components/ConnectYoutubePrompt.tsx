@@ -20,17 +20,25 @@ const ConnectYoutubePrompt = ({
 			title='Connect your YouTube account'
 			onClose={onCancel}
 			className='gap-4'>
-			<p className='text-fsm text-dark dark:text-gray'>
+			<p className='px-2 text-t-md text-ink-muted'>
 				To generate a YouTube Music playlist, HearItFresh needs permission to
 				create a playlist in your YouTube account. You&apos;ll be taken to
 				Google to sign in and approve access, then brought back here.
 			</p>
-			<button
-				type='button'
-				onClick={onConnect}
-				className='self-start rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-lightest transition-opacity hover:opacity-90'>
-				Connect YouTube Music
-			</button>
+			<div className='flex items-center justify-end gap-2'>
+				<button
+					type='button'
+					onClick={onCancel}
+					className='inline-flex h-10 items-center rounded-[12px] bg-surface-subtle px-4 text-t-sm font-medium text-ink-muted transition-colors duration-150 hover:text-ink active:scale-[0.97]'>
+					Cancel
+				</button>
+				<button
+					type='button'
+					onClick={onConnect}
+					className='inline-flex h-10 items-center rounded-[12px] bg-brand px-4 text-t-sm font-semibold text-white transition-[background-color,transform] duration-150 ease-ease-out-expo hover:bg-brand-hover active:scale-[0.97]'>
+					Connect YouTube Music
+				</button>
+			</div>
 		</Modal>
 	);
 };

@@ -3,98 +3,152 @@
 import { Icon } from '@iconify/react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useAuth } from '../context/authContext';
-
 import { useTheme } from '../context/themeContext';
+import { useOptions } from '../context/optionsContext';
 
-import Settings from './Settings';
+import Settings, { type SettingsTab } from './Settings';
+
+export const OPEN_SETTINGS_EVENT = 'hearitfresh:open-settings';
+
+export function openSettingsModal(tab: SettingsTab = 'themes') {
+	if (typeof window === 'undefined') return;
+	window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: tab }));
+}
 
 const Header = () => {
 	const { isDarkMode, toggleDarkMode } = useTheme();
-	const {
-		isLoggedIn,
-		isGuest,
-		user,
-
-		exitGuestMode,
-	} = useAuth();
+	const { isLoggedIn, isGuest, user, exitGuestMode } = useAuth();
+	const { themeFilters, paceMix, soundMix, ignoreGenre } = useOptions();
 	const [showSettings, setShowSettings] = useState(false);
+	const [settingsTab, setSettingsTab] = useState<SettingsTab>('themes');
+
+	const savedFilterCount =
+		Object.keys(themeFilters).length +
+		(paceMix ? 1 : 0) +
+		(soundMix ? 1 : 0) +
+		(ignoreGenre ? 1 : 0);
+
+	useEffect(() => {
+		const handler = (event: Event) => {
+			const custom = event as CustomEvent<SettingsTab>;
+			setSettingsTab(custom.detail ?? 'themes');
+			setShowSettings(true);
+		};
+		window.addEventListener(OPEN_SETTINGS_EVENT, handler);
+		return () => window.removeEventListener(OPEN_SETTINGS_EVENT, handler);
+	}, []);
 
 	return (
-		<section className={`flex items-center justify-between px-6 w-full`}>
-			<section className='sm:flex flex-col hidden'>
-				<Link href='/'>
-					<h1 className={`font-bold mb-[-6px] text-fmd flex items-center`}>
+		<nav className='flex h-16 items-center justify-between gap-4 w-full'>
+			<Link
+				href='/'
+				className='group flex items-center gap-3 min-w-0 rounded-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60'>
+				<span className='flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-brand text-white transition-transform duration-150 ease-ease-out-expo group-active:scale-95'>
+					<Icon
+						icon='material-symbols:music-note-rounded'
+						className='h-5 w-5'
+					/>
+				</span>
+				<span className='flex flex-col min-w-0'>
+					<span className='font-semibold text-t-md text-ink leading-tight truncate'>
 						HearItFresh
-						<Icon
-							icon='material-symbols:music-note-rounded'
-							width='20'
-							height='20'
-							inline={true}
-						/>
-					</h1>
-				</Link>
-				<p className={`text-fsm dark:text-gray text-dark`}>
-					Discover Fresh Tracks that Fit Your Style
-				</p>
-			</section>
+					</span>
+					<span className='hidden sm:block text-t-sm text-ink-muted leading-tight truncate'>
+						Discover fresh tracks that fit your style
+					</span>
+				</span>
+			</Link>
 
-			<section className='flex items-center gap-2 sm:gap-5 '>
-				{(isLoggedIn || isGuest) && (
-					<button
-						aria-label='Settings'
-						title='Settings'
-						className='text-xl cursor-pointer text-brand transition-opacity hover:opacity-75'
-						onClick={() => setShowSettings(true)}>
-						<Icon
-							icon='ic:outline-settings'
-							className='w-5 h-5 sm:w-6 sm:h-6'
-						/>
-					</button>
-				)}
-				{!isLoggedIn && isGuest && (
-					<button
-						className={`text-brand underline underline-offset-1 text-fsm sm:text-fbase`}
-						onClick={exitGuestMode}>
-						Sign In
-					</button>
-				)}
-				<button
-					className='text-xl cursor-pointer rounded-full bg-brand p-1 text-lightest'
-					onClick={toggleDarkMode}>
-					{isDarkMode ? (
-						<Icon icon='ic:round-dark-mode' className='w-3 h-4 sm:w-6 sm:h-6' />
-					) : (
-						<Icon
-							icon='ic:round-light-mode'
-							className='w-3 h-4 sm:w-6 sm:h-6'
-						/>
-					)}
-				</button>
+			<div className='flex items-center gap-2 shrink-0'>
 				<a
 					href='https://www.buymeacoffee.com/dunsinCodes'
 					target='_blank'
-					className={` border-brand border-2 h-8 w-28 text-fxs rounded-lg flex items-center justify-center cursor-pointer sm:w-40 font-semibold `}>
-					Buy Me A Coffee
+					rel='noopener noreferrer'
+					className='inline-flex h-9 items-center gap-2 rounded-[12px] bg-surface px-3 text-t-sm font-medium text-ink-muted transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-surface-subtle hover:text-ink active:scale-[0.97]'>
+					<Icon
+						icon='material-symbols:coffee-rounded'
+						className='h-4 w-4 text-brand shrink-0'
+					/>
+					<span className='hidden sm:inline'>Support</span>
 				</a>
+
+				<button
+					type='button'
+					aria-label={
+						isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'
+					}
+					title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+					onClick={toggleDarkMode}
+					className='inline-flex h-9 w-9 items-center justify-center rounded-[12px] bg-surface text-ink-muted transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-surface-subtle hover:text-ink active:scale-95'>
+					{isDarkMode ? (
+						<Icon icon='ic:round-light-mode' className='h-4 w-4' />
+					) : (
+						<Icon icon='ic:round-dark-mode' className='h-4 w-4' />
+					)}
+				</button>
+
+				{(isLoggedIn || isGuest) && (
+					<button
+						type='button'
+						aria-label={
+							savedFilterCount > 0
+								? `Settings (${savedFilterCount} active filters)`
+								: 'Settings'
+						}
+						title='Settings & permanent filters'
+						onClick={() => {
+							setSettingsTab('themes');
+							setShowSettings(true);
+						}}
+						className='relative inline-flex h-9 items-center justify-center gap-2 rounded-[12px] bg-surface px-3 text-t-sm font-medium text-ink-muted transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-surface-subtle hover:text-ink active:scale-95'>
+						<Icon icon='ic:outline-settings' className='h-4 w-4 shrink-0' />
+						<span className='hidden sm:inline'>Settings</span>
+						{savedFilterCount > 0 && (
+							<span className='rounded-[6px] bg-brand/15 px-1.5 py-0.5 text-t-sm font-semibold text-brand tabular-nums leading-none'>
+								{savedFilterCount}
+							</span>
+						)}
+					</button>
+				)}
+
+				{!isLoggedIn && isGuest && (
+					<button
+						type='button'
+						onClick={exitGuestMode}
+						className='inline-flex h-9 items-center rounded-[12px] bg-brand px-3 text-t-sm font-semibold text-white transition-[background-color,transform] duration-150 ease-ease-out-expo hover:bg-brand-hover active:scale-[0.97]'>
+						Sign in
+					</button>
+				)}
+
 				{isLoggedIn && user && (
-					<div className='flex items-center gap-1'>
-						<div className='sm:min-h-10 sm:min-w-10 min-h-7 min-w-7 relative rounded-lg overflow-hidden'>
+					/* Concentric user pill: outer 12px, padding 4px -> avatar 8px */
+					<div className='flex items-center gap-2 rounded-[12px] bg-surface p-1 pr-3'>
+						<div className='relative h-7 w-7 shrink-0 overflow-hidden rounded-[8px] bg-surface-subtle'>
 							<Image
 								src={user.profile_image_url}
-								alt={`${user.display_name}'s Pic`}
+								alt={`${user.display_name}'s avatar`}
 								fill
+								sizes='28px'
+								className='object-cover'
 							/>
 						</div>
-						<p className='opacity-75 text-fsm'>{user.display_name}</p>
+						<span className='hidden lg:inline max-w-[112px] truncate text-t-sm font-medium text-ink'>
+							{user.display_name}
+						</span>
 					</div>
 				)}
-			</section>
+			</div>
 
-			{showSettings && <Settings onClose={() => setShowSettings(false)} />}
-		</section>
+			{showSettings && (
+				<Settings
+					initialTab={settingsTab}
+					onClose={() => setShowSettings(false)}
+				/>
+			)}
+		</nav>
 	);
 };
 

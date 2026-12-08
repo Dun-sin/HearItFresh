@@ -1,15 +1,22 @@
 'use client';
 
 import React from 'react';
+import { Icon } from '@iconify/react';
 import type { ArtistModeStatus } from '@/app/lib/artistMode';
+import { openSettingsModal } from './Header';
 
 type PendingStatus = Exclude<ArtistModeStatus, { kind: 'ready' }>;
 
 const plural = (count: number, word: string) =>
 	`${count} ${word}${count === 1 ? '' : 's'}`;
 
-const THEMES_PATH = (
-	<span className='font-semibold'>Advanced filters → Themes</span>
+const ThemesLink = () => (
+	<button
+		type='button'
+		onClick={() => openSettingsModal('themes')}
+		className='font-semibold text-brand underline underline-offset-2 hover:text-brand-hover'>
+		Settings → Themes
+	</button>
 );
 
 const Message = ({
@@ -24,24 +31,26 @@ const Message = ({
 			if (status.hasSongs) {
 				return (
 					<p>
-						Pick 5–10 seed songs above, or switch off a theme in {THEMES_PATH}{' '}
-						to skip seeds.
+						Pick 5–10 seed songs above, or exclude a theme in <ThemesLink /> to
+						skip seeds.
 					</p>
 				);
 			}
 			return (
-				<div className='flex flex-col gap-1'>
-					<p>Shape your {artistName} playlist with either or both:</p>
+				<div className='flex flex-col gap-2'>
+					<p className='font-medium text-ink'>
+						Shape your {artistName} playlist with either or both:
+					</p>
 					<ul className='flex flex-col gap-1 pl-4 list-disc'>
 						<li>
-							<span className='font-semibold'>Seed songs:</span> add a playlist
-							link above and pick 5–10 songs. {artistName}&apos;s songs are
-							ranked by how closely their lyrics match.
+							<span className='font-semibold text-ink'>Seed songs:</span> add a
+							playlist link above and pick 5–10 songs. {artistName}&apos;s songs
+							are ranked by how closely their lyrics match.
 						</li>
 						<li>
-							<span className='font-semibold'>Themes:</span> switch off what you
-							don&apos;t want in {THEMES_PATH}. Songs carrying those themes are
-							left out.
+							<span className='font-semibold text-ink'>Themes:</span> exclude
+							what you don&apos;t want in <ThemesLink />. Songs carrying those
+							themes are left out.
 						</li>
 					</ul>
 				</div>
@@ -59,7 +68,7 @@ const Message = ({
 				<p>
 					Pick {plural(status.missing, 'more seed song')}.
 					{status.restrictedThemes > 0 &&
-						' Or use Clear selection to go with your themes only.'}
+						' Or use Clear to go with your themes only.'}
 				</p>
 			);
 	}
@@ -75,10 +84,11 @@ const ArtistModeGuide = ({
 	<div
 		role='status'
 		aria-live='polite'
-		className='flex items-start gap-2 rounded border-2 border-gray border-opacity-30 px-3 py-2 text-fsm'>
-		<span
+		className='flex items-start gap-3 rounded-[20px] bg-brand/[0.1] p-3 text-t-sm text-ink-muted'>
+		<Icon
+			icon='material-symbols:info-outline-rounded'
 			aria-hidden='true'
-			className='icon-[uil--info-circle] mt-0.5 shrink-0 text-fbase text-gray'
+			className='mt-0.5 h-4 w-4 shrink-0 text-brand'
 		/>
 		<Message status={status} artistName={artistName} />
 	</div>

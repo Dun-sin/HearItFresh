@@ -28,7 +28,7 @@ const YearInput = ({
 		aria-label={`Release year ${label.toLowerCase()}`}
 		value={value ?? ''}
 		onChange={(e) => onChange(toYear(e.target.value))}
-		className='w-24 rounded border border-gray border-opacity-50 bg-transparent px-2 py-1 text-fsm text-darkest dark:text-lightest focus:border-brand focus:ring-brand'
+		className='h-9 w-24 rounded-[12px] border-0 bg-surface px-3 text-t-md tabular-nums text-ink placeholder:text-ink-faint ring-1 ring-inset ring-line/[0.08] transition-[box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-brand'
 	/>
 );
 
@@ -36,36 +36,41 @@ const YearFilter = () => {
 	const { yearRange, setYearRange } = useOptions();
 	const { from, to } = yearRange;
 	const reversed = from != null && to != null && from > to;
+	const hasAny = from != null || to != null;
 
 	return (
-		<div className='flex flex-col gap-1'>
-			<div className='flex flex-wrap items-center gap-2 text-fsm'>
-				<span className='text-gray'>Release year</span>
-				<YearInput
-					label='From'
-					value={from}
-					onChange={(year) => setYearRange({ ...yearRange, from: year })}
-				/>
-				<span className='text-gray'>to</span>
-				<YearInput
-					label='To'
-					value={to}
-					onChange={(year) => setYearRange({ ...yearRange, to: year })}
-				/>
-				{(from != null || to != null) && (
-					<button
-						type='button'
-						onClick={() => setYearRange({})}
-						className='text-fxs text-gray hover:text-brand transition-colors'>
-						Clear
-					</button>
-				)}
+		/* Concentric: outer 20px (32 - 12), padding 8px -> inputs & Clear button 12px */
+		<div className='flex flex-col gap-2 rounded-[20px] bg-surface-subtle p-2 pl-4'>
+			<div className='flex flex-wrap items-center justify-between gap-2'>
+				<span className='text-t-md font-medium text-ink'>Release year</span>
+
+				<div className='flex flex-wrap items-center gap-2'>
+					<YearInput
+						label='From'
+						value={from}
+						onChange={(year) => setYearRange({ ...yearRange, from: year })}
+					/>
+					<span className='text-t-sm text-ink-faint'>to</span>
+					<YearInput
+						label='To'
+						value={to}
+						onChange={(year) => setYearRange({ ...yearRange, to: year })}
+					/>
+					{hasAny && (
+						<button
+							type='button'
+							onClick={() => setYearRange({})}
+							className='h-9 rounded-[12px] px-3 text-t-sm font-medium text-ink-muted transition-colors duration-150 hover:bg-surface hover:text-ink active:scale-95'>
+							Clear
+						</button>
+					)}
+				</div>
 			</div>
 
 			{reversed && (
-				<p className='text-fxs text-caution'>
-					&quot;From&quot; is after &quot;To&quot;, so the years will be
-					swapped.
+				<p className='pb-1 text-t-sm text-caution'>
+					&ldquo;From&rdquo; is after &ldquo;To&rdquo;, so the years will be
+					swapped automatically.
 				</p>
 			)}
 		</div>

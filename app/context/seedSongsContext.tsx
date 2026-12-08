@@ -21,6 +21,7 @@ interface SeedSongsContextProps {
 	clickSeed: (id: string) => void;
 	removeSeed: (id: string) => void;
 	selectSeeds: (ids: string[], roles?: Record<string, SeedRole>) => void;
+	clearSelection: () => void;
 	clearSeeds: () => void;
 	selectAllSeeds: () => void;
 }
@@ -89,6 +90,10 @@ const SeedSongsProvider: React.FC<{ children: ReactNode }> = ({
 		[],
 	);
 
+	const clearSelection = useCallback(() => {
+		setSeedRoles(new Map());
+	}, []);
+
 	const clearSeeds = useCallback(() => {
 		setSeedRoles(new Map());
 		setExtractedSongs([]);
@@ -113,6 +118,7 @@ const SeedSongsProvider: React.FC<{ children: ReactNode }> = ({
 			clickSeed,
 			removeSeed,
 			selectSeeds,
+			clearSelection,
 			clearSeeds,
 			selectAllSeeds,
 		}),
@@ -123,6 +129,7 @@ const SeedSongsProvider: React.FC<{ children: ReactNode }> = ({
 			clickSeed,
 			removeSeed,
 			selectSeeds,
+			clearSelection,
 			clearSeeds,
 			selectAllSeeds,
 		],

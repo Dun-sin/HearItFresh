@@ -1,6 +1,7 @@
 import { formatRelativeTime } from '@/app/lib/utils';
 
 import DeleteButton from './DeleteButton';
+import ScrollFade from '../ScrollFade';
 import { Icon } from '@iconify/react';
 import { PROVIDER_META } from '../OpenOnSpotify';
 import { useAuth } from '@/app/context/authContext';
@@ -13,8 +14,8 @@ import {
 } from '@/app/types';
 
 const fallbackPlaylistArtwork = (name: string) =>
-	`https://placehold.co/224x224/f4f4f5/64748b?text=${encodeURIComponent(
-		name.slice(0, 18),
+	`https://placehold.co/224x224/18231f/8fa39c?text=${encodeURIComponent(
+		name.slice(0, 14),
 	)}`;
 
 type HistoryCardType = {
@@ -31,8 +32,6 @@ const HistoryCard = ({
 	lastUsed,
 	sourcePlaylist,
 	generatedPlaylists,
-	onRetry,
-	isRetrying,
 }: HistoryCardType) => {
 	const { user } = useAuth();
 	const { reuseSeeds, startFromPlaylist, isReuseDisabled } = useReuseSeeds();
@@ -47,62 +46,83 @@ const HistoryCard = ({
 	const items = generatedPlaylists ?? [];
 	const hasGeneratedPlaylists = items.length > 0;
 
+	if (!user) return null;
+
 	return (
-		user && (
-			<div className='group mx-auto flex w-full max-w-4xl flex-col gap-4 overflow-x-hidden rounded-2xl border border-gray/40 bg-lightest px-5 py-4 shadow-sm'>
-				<div className='flex items-start justify-between gap-4'>
+		/* Concentric row: outer 20px (32 - 12), padding 8px -> artwork, action buttons & expanded block 12px */
+		<article className='flex w-full flex-col gap-2 rounded-[20px] bg-surface-subtle p-2 transition-colors duration-150'>
+			<div className='flex items-start justify-between gap-3'>
+				<button
+					type='button'
+					aria-expanded={hasGeneratedPlaylists ? isExpanded : undefined}
+					onClick={() => {
+						if (hasGeneratedPlaylists) setIsExpanded((current) => !current);
+					}}
+					className={`flex min-w-0 flex-1 items-start gap-3 text-left rounded-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
+						hasGeneratedPlaylists ? 'cursor-pointer' : 'cursor-default'
+					}`}>
+					<div className='relative shrink-0'>
+						<img
+							src={playlistArt}
+							alt={playlistName}
+							loading='lazy'
+							className='h-12 w-12 rounded-[12px] object-cover bg-canvas'
+						/>
+						{sourceProvider && (
+							<span
+								title={
+									sourceProvider === 'youtube'
+										? 'From YouTube Music'
+										: 'From Spotify'
+								}
+								className='absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface shadow-sm'>
+								<Icon
+									icon={PROVIDER_META[sourceProvider].icon}
+									className='h-3 w-3'
+								/>
+							</span>
+						)}
+					</div>
+
+					<div className='min-w-0 flex-1 flex flex-col gap-1'>
+						{/* Long titles wrap cleanly to 2 lines max */}
+						<h3 className='line-clamp-2 break-words text-t-md font-medium text-ink leading-snug'>
+							{playlistName}
+						</h3>
+						<div className='flex flex-wrap items-center gap-2 text-t-sm text-ink-muted'>
+							<span>{formatRelativeTime(lastUsed)}</span>
+							{typeof playlistTrackCount === 'number' && (
+								<>
+									<span aria-hidden='true' className='text-ink-faint'>
+										·
+									</span>
+									<span className='tabular-nums'>
+										{playlistTrackCount} tracks
+									</span>
+								</>
+							)}
+						</div>
+					</div>
+				</button>
+
+				{/* Fixed 3-slot action layout: identical button coordinates on every row */}
+				<div className='flex shrink-0 items-center gap-2'>
 					<button
 						type='button'
-						aria-expanded={isExpanded}
-						onClick={() => setIsExpanded((current) => !current)}
-						className='flex min-w-0 flex-1 items-start gap-4 text-left'>
-						<div className='flex shrink-0 flex-col items-center gap-2'>
-							<div className='relative'>
-								<img
-									src={playlistArt}
-									alt={playlistName}
-									className='h-20 w-20 rounded-xl object-cover shadow-sm'
-								/>
-								{sourceProvider && (
-									<span
-										title={
-											sourceProvider === 'youtube'
-												? 'From YouTube Music'
-												: 'From Spotify'
-										}
-										className='absolute -bottom-1.5 -right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-lightest shadow-md ring-2 ring-lightest'>
-										<Icon
-											icon={PROVIDER_META[sourceProvider].icon}
-											className='h-4 w-4'
-										/>
-									</span>
-								)}
-							</div>
-						</div>
-						<div className='min-w-0 flex-1 pt-1'>
-							<h3 className='truncate text-2xl font-semibold text-fbase'>
-								{playlistName}
-							</h3>
-							<div className='mt-2 flex items-center gap-2 text-sm text-slate-500'>
-								<span>Last used: {formatRelativeTime(lastUsed)}</span>
-								{typeof playlistTrackCount === 'number' ? (
-									<span>• {playlistTrackCount} tracks</span>
-								) : null}
-							</div>
-						</div>
-					</button>
-					<div className='flex shrink-0 items-center gap-2 pt-1'>
-						<button
-							type='button'
-							onClick={() =>
+						onClick={() =>
 							startFromPlaylist(playlistId, sourceProvider ?? 'spotify')
 						}
-							disabled={isReuseDisabled}
-							title='Load this playlist and pick your own seeds'
-							className='inline-flex items-center gap-2 rounded-lg border border-brand px-4 py-2 font-semibold text-brand transition-colors hover:bg-brand hover:text-lightest disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-brand'>
-							<span className='icon-[uil--music-note] text-base' />
-							Use
-						</button>
+						disabled={isReuseDisabled}
+						title='Load this playlist and pick your own seeds'
+						className='inline-flex h-8 w-16 items-center justify-center gap-1 rounded-[12px] bg-brand/15 text-t-sm font-semibold text-brand transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-brand hover:text-white active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50'>
+						<Icon
+							icon='material-symbols:music-note-rounded'
+							className='h-3.5 w-3.5 shrink-0'
+						/>
+						<span>Use</span>
+					</button>
+
+					{hasGeneratedPlaylists ? (
 						<button
 							type='button'
 							aria-label={
@@ -110,51 +130,50 @@ const HistoryCard = ({
 							}
 							aria-expanded={isExpanded}
 							onClick={() => setIsExpanded((current) => !current)}
-							className='flex h-8 w-8 items-center justify-center rounded-md border border-gray/40 text-dark transition-colors hover:bg-brand hover:text-lightest'>
+							className='flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] bg-surface text-ink-muted transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:text-ink active:scale-95'>
 							<svg
 								aria-hidden='true'
 								viewBox='0 0 24 24'
 								fill='none'
-								className={`h-4 w-4 transition-transform ${
+								className={`h-4 w-4 transition-transform duration-200 ease-ease-out-expo ${
 									isExpanded ? 'rotate-180' : ''
 								}`}
 								stroke='currentColor'
-								strokeWidth='2'
+								strokeWidth='2.25'
 								strokeLinecap='round'
 								strokeLinejoin='round'>
 								<path d='m6 9 6 6 6-6' />
 							</svg>
 						</button>
-					</div>
+					) : (
+						/* Fixed-width placeholder keeps Use & Delete aligned across every row */
+						<span aria-hidden='true' className='h-8 w-8 shrink-0' />
+					)}
+
+					<DeleteButton id={user.user_id} text={text} />
 				</div>
-
-				{isExpanded && (
-					<div className='space-y-4'>
-						{hasGeneratedPlaylists && (
-							<div className='divide-y divide-gray/30 overflow-hidden rounded-2xl border border-gray/20'>
-								{items.map((playlist) => (
-									<GeneratedPlaylistBlock
-										key={playlist.id}
-										playlist={playlist}
-										onReuseSeeds={() =>
-											reuseSeeds(
-												playlistId,
-												playlist.seeds ?? [],
-												sourceProvider ??
-													(playlist.provider === 'youtube' ? 'youtube' : 'spotify'),
-											)
-										}
-										isReuseDisabled={isReuseDisabled}
-									/>
-								))}
-							</div>
-						)}
-					</div>
-				)}
-
-				<DeleteButton id={user.user_id} text={text} />
 			</div>
-		)
+
+			{isExpanded && hasGeneratedPlaylists && (
+				<div className='animate-panel-enter flex flex-col gap-2'>
+					{items.map((playlist) => (
+						<GeneratedPlaylistBlock
+							key={playlist.id}
+							playlist={playlist}
+							onReuseSeeds={() =>
+								reuseSeeds(
+									playlistId,
+									playlist.seeds ?? [],
+									sourceProvider ??
+										(playlist.provider === 'youtube' ? 'youtube' : 'spotify'),
+								)
+							}
+							isReuseDisabled={isReuseDisabled}
+						/>
+					))}
+				</div>
+			)}
+		</article>
 	);
 };
 
@@ -183,32 +202,36 @@ const GeneratedPlaylistBlock = ({
 	const options = playlist.event?.data?.options;
 
 	const optionTags = [
-		options?.isNotPopular ? 'Non-popular artists' : null,
+		options?.isNotPopular ? 'Less popular artists' : null,
 		options?.isDifferent ? 'Different genre' : null,
 	].filter(Boolean) as string[];
 
 	return (
-		<div className='bg-lightest px-4 py-4'>
-			<div className='flex items-center justify-between gap-4'>
-				<h4 className='text-lg font-semibold text-fbase'>Seed Tracks</h4>
-				<span
-					className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${statusStyles.wrapper}`}>
-					<span className={`${statusStyles.icon} text-sm`} />
-					{statusLabel}
-				</span>
+		/* Concentric inner block: outer 12px, padding 4px -> seed artwork & action buttons 8px */
+		<div className='rounded-[12px] bg-surface p-1 flex flex-col gap-2'>
+			<div className='flex flex-wrap items-center justify-between gap-2 px-2 pt-2'>
+				<div className='flex items-center gap-2'>
+					<h4 className='text-t-sm font-semibold text-ink'>Seed tracks</h4>
+					<span
+						className={`inline-flex items-center gap-1 rounded-[8px] px-2 py-0.5 text-t-sm font-medium ${statusStyles.wrapper}`}>
+						<span className={`${statusStyles.icon} text-t-sm`} />
+						{statusLabel}
+					</span>
+				</div>
+
 				{hasArtistDirection && (
-					<div className='ml-auto flex min-w-0 items-center gap-2'>
-						<div className='h-8 w-8 shrink-0 overflow-hidden rounded-full border border-gray/15 bg-white'>
+					<div className='flex min-w-0 items-center gap-2 rounded-[8px] bg-surface-subtle p-1 pr-2'>
+						<div className='h-5 w-5 shrink-0 overflow-hidden rounded-[4px] bg-surface'>
 							<img
 								src={
 									artistInfo?.image ??
-									'https://placehold.co/160x160/f4f4f5/64748b?text=Artist'
+									'https://placehold.co/160x160/18231f/8fa39c?text=A'
 								}
 								alt={artistInfo?.name ?? 'Artist'}
 								className='h-full w-full object-cover'
 							/>
 						</div>
-						<p className='truncate text-sm font-medium text-dark'>
+						<p className='truncate text-t-sm font-medium text-ink max-w-[128px]'>
 							{artistInfo?.name}
 						</p>
 					</div>
@@ -216,70 +239,79 @@ const GeneratedPlaylistBlock = ({
 			</div>
 
 			{seedCount > 0 && (
-				<div className='group/carousel relative mt-4'>
-					<div className='flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'>
-						{seeds.map((seed, index) => {
-							const { title, artist } = getSeedLabel(seed);
-							const isFaded = !isCompleted && index > 0;
-							return (
+				<ScrollFade
+					orientation='horizontal'
+					fadeColor='surface'
+					className='rounded-[8px]'
+					scrollClassName='flex snap-x snap-mandatory gap-2 px-1 pb-1 touch-pan-y'>
+					{seeds.map((seed, index) => {
+						const { title, artist } = getSeedLabel(seed);
+						const isFaded = !isCompleted && index > 0;
+						return (
+							<div
+								key={`${playlist.id}-${seed.id ?? title}-${index}`}
+								className='w-20 shrink-0 snap-start flex flex-col gap-1'>
 								<div
-									key={`${playlist.id}-${seed.id ?? title}-${index}`}
-									className='min-w-[112px] max-w-[112px] shrink-0 snap-start'>
-									<div
-										className={`aspect-square overflow-hidden rounded-md border border-gray/15 bg-gradient-to-br from-slate-200 to-slate-100 ${isFaded ? 'opacity-70 grayscale' : ''}`}>
-										<img
-											src={
-												seed.image ||
-												`https://placehold.co/224x224/f4f4f5/64748b?text=${encodeURIComponent(
-													title.slice(0, 18),
-												)}`
-											}
-											alt={title}
-											className='h-full w-full object-cover'
-										/>
-									</div>
-									<p className='mt-2 truncate text-sm font-semibold text-dark'>
-										{title}
-									</p>
-									<p className='truncate text-xs text-gray-500'>{artist}</p>
+									className={`aspect-square overflow-hidden rounded-[8px] bg-surface-subtle ${
+										isFaded ? 'opacity-60 grayscale' : ''
+									}`}>
+									<img
+										src={
+											seed.image ||
+											`https://placehold.co/224x224/18231f/8fa39c?text=${encodeURIComponent(
+												title.slice(0, 14),
+											)}`
+										}
+										alt={title}
+										loading='lazy'
+										className='h-full w-full object-cover'
+									/>
 								</div>
-							);
-						})}
-					</div>
-					<div className='pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-lightest to-transparent' />
-					<div className='pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-lightest to-transparent' />
-				</div>
+								<p className='truncate text-t-sm font-medium text-ink'>
+									{title}
+								</p>
+								<p className='truncate text-t-sm text-ink-muted'>{artist}</p>
+							</div>
+						);
+					})}
+				</ScrollFade>
 			)}
 
-			<div className='mt-4 flex flex-wrap items-center justify-between gap-3'>
-				<div className='flex min-w-0 flex-wrap items-center gap-2'>
-					<p className='text-sm text-dark/80'>
-						Generated {dateLabel} • {seedCount} seeds
+			<div className='flex flex-wrap items-center justify-between gap-2 px-1 pb-1'>
+				<div className='flex min-w-0 flex-wrap items-center gap-2 pl-1'>
+					<p className='text-t-sm text-ink-muted'>
+						Generated {dateLabel} · {seedCount}{' '}
+						{seedCount === 1 ? 'seed' : 'seeds'}
 					</p>
 					{isCompleted &&
 						optionTags.length > 0 &&
-						optionTags.map((text) => <Tag key={text} text={text} />)}
+						optionTags.map((tag) => <Tag key={tag} text={tag} />)}
 				</div>
-				<div className='flex flex-wrap items-center gap-3'>
+
+				<div className='flex flex-wrap items-center gap-2'>
 					{seedCount > 0 && (
 						<button
 							type='button'
 							onClick={onReuseSeeds}
 							disabled={isReuseDisabled}
-							className='inline-flex items-center gap-2 rounded-lg border border-brand px-5 py-3 font-semibold text-brand transition-colors hover:bg-brand hover:text-lightest disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-brand'>
-							<span className='icon-[uil--redo] text-base' />
-							Reuse seeds
+							className='inline-flex h-8 items-center gap-1 rounded-[8px] bg-surface-subtle px-3 text-t-sm font-medium text-ink transition-[color,transform] duration-150 ease-ease-out-expo hover:text-brand active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50'>
+							<Icon icon='uil:redo' className='h-3.5 w-3.5' />
+							<span>Reuse seeds</span>
 						</button>
 					)}
 					{isCompleted && playlist.playlistLink && (
 						<a
 							href={playlist.playlistLink}
 							target='_blank'
-							rel='noreferrer'
-							className='inline-flex items-center rounded-lg bg-brand px-5 py-3 font-semibold text-lightest transition-opacity hover:opacity-90'>
-							{playlist.provider === 'youtube'
-								? 'Open in YouTube Music'
-								: 'Open in Spotify'}
+							rel='noopener noreferrer'
+							className='inline-flex h-8 items-center gap-1 rounded-[8px] bg-brand px-3 text-t-sm font-semibold text-white transition-[background-color,transform] duration-150 ease-ease-out-expo hover:bg-brand-hover active:scale-[0.97]'>
+							<span>
+								{playlist.provider === 'youtube' ? 'YouTube Music' : 'Spotify'}
+							</span>
+							<Icon
+								icon='material-symbols:open-in-new-rounded'
+								className='h-3.5 w-3.5'
+							/>
 						</a>
 					)}
 				</div>
@@ -294,8 +326,8 @@ const getStatusLabel = (status?: string) => {
 	if (normalizedStatus === 'failed') return 'Failed';
 	if (normalizedStatus === 'cancelled' || normalizedStatus === 'canceled')
 		return 'Cancelled';
-	if (normalizedStatus === 'pending') return 'Processing';
-	if (normalizedStatus === 'running') return 'Processing';
+	if (normalizedStatus === 'pending' || normalizedStatus === 'running')
+		return 'Processing';
 	return status ?? 'Unknown';
 };
 
@@ -303,17 +335,17 @@ const getStatusStyles = (status?: string) => {
 	const normalizedStatus = status?.toLowerCase();
 	if (normalizedStatus === 'completed')
 		return {
-			wrapper: 'border-emerald-200 bg-emerald-100 text-emerald-800',
-			icon: 'icon-[uil--check-circle] text-emerald-700',
+			wrapper: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+			icon: 'icon-[uil--check-circle]',
 		};
 	if (normalizedStatus === 'pending' || normalizedStatus === 'running')
 		return {
-			wrapper: 'border-blue-200 bg-blue-100 text-blue-800',
-			icon: 'icon-[uil--spinner-alt] text-blue-700',
+			wrapper: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+			icon: 'icon-[uil--spinner-alt] animate-spin',
 		};
 	return {
-		wrapper: 'border-rose-200 bg-rose-100 text-rose-800',
-		icon: 'icon-[uil--times-circle] text-rose-700',
+		wrapper: 'bg-blocked/15 text-blocked',
+		icon: 'icon-[uil--times-circle]',
 	};
 };
 
@@ -338,10 +370,8 @@ const getArtistInfo = (event: any) => {
 	};
 };
 
-const Tag = ({ text }: { text: string }) => {
-	return (
-		<span className='rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-xs text-cyan-800'>
-			{text}
-		</span>
-	);
-};
+const Tag = ({ text }: { text: string }) => (
+	<span className='rounded-[8px] bg-brand/15 px-2 py-0.5 text-t-sm font-medium text-brand'>
+		{text}
+	</span>
+);
