@@ -57,6 +57,7 @@ async function scoreDbMatches(
 		paceBudget = createPaceBudget(),
 		seedAudioEmbeddings = [],
 		audioBudget = createAudioBudget(),
+		ignoreGenre = false,
 	}: ScoringFilters,
 ): Promise<DbMatch[]> {
 	const limit = pLimit(EMBED_SYNC_CONCURRENCY);
@@ -112,6 +113,7 @@ async function scoreDbMatches(
 			...scoreAudioAgainstSeeds(
 				audioEmbeddings.get(song.id),
 				seedAudioEmbeddings,
+				{ ignoreGenre },
 			),
 			pace: paceOf(features.get(song.id)),
 			fromDb: true,

@@ -163,6 +163,7 @@ export async function expandWithRelatedArtists({
 					paceBudget,
 					seedAudioEmbeddings,
 					audioBudget,
+					ignoreGenre: options?.ignoreGenre,
 				},
 			);
 			throwIfAborted();

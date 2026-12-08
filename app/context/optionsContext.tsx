@@ -38,6 +38,8 @@ interface OptionsContextProps {
 	setPaceMix: (mix: PaceMix | null) => void;
 	soundMix: SoundMix | null;
 	setSoundMix: (mix: SoundMix | null) => void;
+	ignoreGenre: boolean;
+	setIgnoreGenre: (value: boolean) => void;
 	yearRange: YearRange;
 	setYearRange: (range: YearRange) => void;
 }
@@ -59,6 +61,7 @@ const OptionsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 	const [isDifferentSound, setIsDifferentSoundState] =
 		useState<boolean>(false);
 	const [soundMix, setSoundMixState] = useState<SoundMix | null>(null);
+	const [ignoreGenre, setIgnoreGenre] = useState<boolean>(false);
 
 	const setIsDifferentSound = (value: boolean) => {
 		setIsDifferentSoundState(value);
@@ -111,6 +114,8 @@ const OptionsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 				setPaceMix,
 				soundMix,
 				setSoundMix,
+				ignoreGenre,
+				setIgnoreGenre,
 				yearRange,
 				setYearRange,
 			}}>

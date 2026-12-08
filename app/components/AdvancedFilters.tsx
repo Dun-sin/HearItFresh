@@ -259,12 +259,42 @@ const PaceFilter = () => {
 };
 
 const SoundFilter = () => {
-	const { soundMix, setSoundMix, isDifferentSound } = useOptions();
+	const {
+		soundMix,
+		setSoundMix,
+		isDifferentSound,
+		ignoreGenre,
+		setIgnoreGenre,
+	} = useOptions();
 	const enabled = soundMix !== null;
 	const similar = soundMix?.similar ?? DEFAULT_SOUND_MIX.similar;
 
 	return (
 		<div className='flex flex-col gap-3 pl-5'>
+			<label className='flex items-center justify-between gap-3 cursor-pointer select-none'>
+				<span className='text-fsm text-darkest dark:text-lightest'>
+					Ignore genre (match production &amp; feel only)
+				</span>
+
+				<input
+					type='checkbox'
+					checked={ignoreGenre}
+					onChange={(e) => setIgnoreGenre(e.target.checked)}
+					className='sr-only peer'
+				/>
+
+				<span
+					className={`relative h-5 w-9 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-focus-visible:ring-offset-1 ${
+						ignoreGenre ? 'bg-brand' : 'bg-gray'
+					}`}>
+					<span
+						className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-lightest shadow-sm transition-transform ${
+							ignoreGenre ? 'translate-x-4' : 'translate-x-0'
+						}`}
+					/>
+				</span>
+			</label>
+
 			<label
 				className={`flex items-center justify-between gap-3 select-none ${isDifferentSound ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
 				<span className='text-fsm text-darkest dark:text-lightest'>
@@ -337,18 +367,25 @@ const AdvancedFilters = () => {
 		setPaceMix,
 		soundMix,
 		setSoundMix,
+		ignoreGenre,
+		setIgnoreGenre,
 	} = useOptions();
 
 	const restrictedCount = Object.keys(themeFilters).length;
-	const activeCount =
-		restrictedCount + (paceMix ? 1 : 0) + (soundMix ? 1 : 0);
+	const soundCount = (soundMix ? 1 : 0) + (ignoreGenre ? 1 : 0);
+	const activeCount = restrictedCount + (paceMix ? 1 : 0) + soundCount;
 	const activeSectionCount =
-		(restrictedCount > 0 ? 1 : 0) + (paceMix ? 1 : 0) + (soundMix ? 1 : 0);
+		(restrictedCount > 0 ? 1 : 0) + (paceMix ? 1 : 0) + (soundCount > 0 ? 1 : 0);
+
+	const resetSound = () => {
+		setSoundMix(null);
+		setIgnoreGenre(false);
+	};
 
 	const resetFilters = () => {
 		resetThemeFilters();
 		setPaceMix(null);
-		setSoundMix(null);
+		resetSound();
 	};
 
 	return (
@@ -393,15 +430,13 @@ const AdvancedFilters = () => {
 					</div>
 				</Collapsible>
 
-				<Collapsible title='Sound' count={soundMix ? 1 : 0}>
+				<Collapsible title='Sound' count={soundCount}>
 					<div className='flex flex-col gap-3'>
 						<SoundFilter />
 
-						{soundMix && (
+						{soundCount > 0 && (
 							<div className='pl-5'>
-								<ResetButton onClick={() => setSoundMix(null)}>
-									Reset sound
-								</ResetButton>
+								<ResetButton onClick={resetSound}>Reset sound</ResetButton>
 							</div>
 						)}
 					</div>

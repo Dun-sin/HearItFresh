@@ -49,13 +49,20 @@ export function intensityDistance(
 	return 0.45 * dLoud + 0.35 * dHarsh + 0.2 * dFlux;
 }
 
+export type ScoreAudioOptions = {
+	ignoreGenre?: boolean;
+};
+
 /**
  * Scores a candidate track against every seed (MERT + CLAP + intensity penalty)
  * and keeps the strongest match across the seed set.
+ * When `ignoreGenre` is true, CLAP's genre/vibe weight is dropped so matching
+ * relies purely on MERT (production, groove, vocal delivery) + intensity.
  */
 export function scoreAudioAgainstSeeds(
 	candidate: AudioEmbeddingPair | null | undefined,
 	seedAudios: AudioEmbeddingPair[],
+	{ ignoreGenre = false }: ScoreAudioOptions = {},
 ): AudioScore {
 	if (!candidate || seedAudios.length === 0) {
 		return {
@@ -86,7 +93,9 @@ export function scoreAudioAgainstSeeds(
 		const clapScore = rawClap !== null ? clamp01(rawClap) : null;
 
 		let baseScore: number | null = null;
-		if (mertScore !== null && clapScore !== null) {
+		if (ignoreGenre && mertScore !== null) {
+			baseScore = mertScore;
+		} else if (mertScore !== null && clapScore !== null) {
 			baseScore =
 				DEFAULT_MERT_WEIGHT * mertScore + DEFAULT_CLAP_WEIGHT * clapScore;
 		} else if (mertScore !== null) {

@@ -65,6 +65,7 @@ export async function generateSeedPlaylist(
 				paceBudget,
 				seedAudioEmbeddings,
 				audioBudget,
+				ignoreGenre: options?.ignoreGenre,
 			},
 		);
 		throwIfAborted();

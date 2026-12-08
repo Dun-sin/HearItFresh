@@ -287,6 +287,7 @@ export type ScoringFilters = {
 	paceBudget?: PaceBudget;
 	seedAudioEmbeddings?: AudioEmbeddingPair[];
 	audioBudget?: AudioBudget;
+	ignoreGenre?: boolean;
 };
 
 /** Drops songs whose earliest known release falls outside the range. */
@@ -313,6 +314,7 @@ export async function scoreTracks(
 		paceBudget = createPaceBudget(),
 		seedAudioEmbeddings = [],
 		audioBudget = createAudioBudget(),
+		ignoreGenre = false,
 	}: ScoringFilters = {},
 ): Promise<ScoredCandidate[]> {
 	const filtering = hasActiveThemeFilter(themeFilters);
@@ -425,6 +427,7 @@ export async function scoreTracks(
 			...scoreAudioAgainstSeeds(
 				audioEmbeddings.get(song.id),
 				seedAudioEmbeddings,
+				{ ignoreGenre },
 			),
 			pace: paceOf(features.get(song.id)),
 		}))

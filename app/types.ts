@@ -17,6 +17,7 @@ export type GenerationOptions = {
 	isNotPopular: boolean;
 	isDifferent: boolean;
 	isDifferentSound?: boolean;
+	ignoreGenre?: boolean;
 	themeFilters?: ThemeFilters;
 	paceMix?: PaceMix;
 	soundMix?: SoundMix;
