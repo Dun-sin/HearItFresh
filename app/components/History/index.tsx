@@ -163,7 +163,7 @@ const History = () => {
 		/* Concentric panel: outer 32px, padding 12px -> inner rows & scroll viewport 20px */
 		<section
 			aria-label='Generation history'
-			className='flex flex-col gap-3 rounded-[32px] bg-surface p-3 shadow-card dark:shadow-card-dark w-full min-h-0 lg:max-h-[calc(100dvh-104px)]'>
+			className='flex flex-col gap-3 rounded-[32px] bg-surface p-3 shadow-card dark:shadow-card-dark w-full min-h-0 max-h-[65dvh] lg:max-h-[calc(100dvh-104px)]'>
 			<div className='flex items-center justify-between gap-2 px-2 pt-1 shrink-0'>
 				<h2 className='flex items-center gap-2 text-t-md font-semibold text-ink'>
 					<Icon
@@ -183,8 +183,10 @@ const History = () => {
 			<ScrollFade
 				orientation='vertical'
 				fadeColor='surface'
+				hideScrollbar
 				className='flex-1 min-h-0 flex flex-col rounded-[20px]'
-				scrollClassName='flex-1 min-h-0 flex flex-col gap-2'>
+				scrollClassName='flex-1 min-h-0 max-h-[calc(65dvh-64px)] lg:max-h-[calc(100dvh-168px)]'
+				contentClassName='flex flex-col gap-2 pb-1'>
 				{showLoading ? (
 					<div
 						role='status'

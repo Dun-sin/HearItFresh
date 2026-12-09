@@ -46,12 +46,14 @@ const Header = () => {
 			<Link
 				href='/'
 				className='group flex items-center gap-3 min-w-0 rounded-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60'>
-				<span className='flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-brand text-white transition-transform duration-150 ease-ease-out-expo group-active:scale-95'>
-					<Icon
-						icon='material-symbols:music-note-rounded'
-						className='h-5 w-5'
-					/>
-				</span>
+				<Image
+					src='/logo.png'
+					alt='HearItFresh logo'
+					width={36}
+					height={36}
+					priority
+					className='h-9 w-9 shrink-0 object-contain transition-transform duration-150 ease-ease-out-expo group-active:scale-95'
+				/>
 				<span className='flex flex-col min-w-0'>
 					<span className='font-semibold text-t-md text-ink leading-tight truncate'>
 						HearItFresh

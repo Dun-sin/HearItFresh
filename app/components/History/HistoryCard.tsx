@@ -150,12 +150,24 @@ const HistoryCard = ({
 						<span aria-hidden='true' className='h-8 w-8 shrink-0' />
 					)}
 
-					<DeleteButton id={user.user_id} text={text} />
+					<DeleteButton
+						id={user.user_id}
+						text={text}
+						playlistName={playlistName}
+					/>
 				</div>
 			</div>
 
 			{isExpanded && hasGeneratedPlaylists && (
-				<div className='animate-panel-enter flex flex-col gap-2'>
+				<ScrollFade
+					orientation='vertical'
+					fadeColor='surface-subtle'
+					showScrollHint
+					scrollHintLabel='More playlists'
+					hideScrollbar
+					className='animate-panel-enter rounded-[12px]'
+					scrollClassName='max-h-[48dvh] lg:max-h-[calc(100dvh-320px)]'
+					contentClassName='flex flex-col gap-2'>
 					{items.map((playlist) => (
 						<GeneratedPlaylistBlock
 							key={playlist.id}
@@ -171,7 +183,7 @@ const HistoryCard = ({
 							isReuseDisabled={isReuseDisabled}
 						/>
 					))}
-				</div>
+				</ScrollFade>
 			)}
 		</article>
 	);
@@ -242,8 +254,10 @@ const GeneratedPlaylistBlock = ({
 				<ScrollFade
 					orientation='horizontal'
 					fadeColor='surface'
+					showScrollHint
+					hintPositionClass='top-10 -translate-y-1/2'
 					className='rounded-[8px]'
-					scrollClassName='flex snap-x snap-mandatory gap-2 px-1 pb-1 touch-pan-y'>
+					scrollClassName='flex snap-x snap-mandatory scroll-px-1 gap-2 px-1 pb-1'>
 					{seeds.map((seed, index) => {
 						const { title, artist } = getSeedLabel(seed);
 						const isFaded = !isCompleted && index > 0;

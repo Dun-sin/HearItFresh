@@ -51,14 +51,14 @@
 	html {
 		-webkit-tap-highlight-color: transparent;
 		-webkit-text-size-adjust: 100%;
-		overscroll-behavior: none;
+		overscroll-behavior-x: none;
 		font-optical-sizing: auto;
 	}
 
 	body {
 		background-color: rgb(var(--color-canvas));
 		color: rgb(var(--color-ink));
-		overscroll-behavior: none;
+		overscroll-behavior-x: none;
 		text-rendering: optimizeLegibility;
 		-webkit-font-smoothing: antialiased;
 		-moz-osx-font-smoothing: grayscale;
@@ -87,11 +87,59 @@
 	}
 }
 
+/* Page scrollbar: hidden on mobile/touch, slim & theme-matched on desktop */
+html,
+body {
+	scrollbar-width: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+	display: none;
+}
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+	html {
+		scrollbar-gutter: stable;
+		scrollbar-width: thin;
+		scrollbar-color: rgb(var(--color-ink-faint) / 0.35) rgb(var(--color-canvas));
+	}
+
+	html::-webkit-scrollbar {
+		display: block;
+		width: 3px;
+		height: 3px;
+	}
+
+	html::-webkit-scrollbar-track {
+		background: rgb(var(--color-canvas));
+	}
+
+	html::-webkit-scrollbar-thumb {
+		background-color: rgb(var(--color-ink-faint) / 0.4);
+		border-radius: 9999px;
+	}
+
+	html::-webkit-scrollbar-thumb:hover {
+		background-color: rgb(var(--color-ink-faint) / 0.6);
+	}
+
+	html::-webkit-scrollbar-corner {
+		background: rgb(var(--color-canvas));
+	}
+}
+
 /* Scrollbar refinement for inner scroll containers */
 .custom-scrollbar {
-	overscroll-behavior: contain;
+	-webkit-overflow-scrolling: touch;
 	scrollbar-width: thin;
-	scrollbar-color: rgb(var(--color-ink-faint) / 0.35) transparent;
+	scrollbar-color: rgb(var(--color-ink-faint) / 0.45) transparent;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.custom-scrollbar {
+		overscroll-behavior: contain;
+	}
 }
 
 .custom-scrollbar::-webkit-scrollbar {
@@ -104,8 +152,12 @@
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-	background-color: rgb(var(--color-ink-faint) / 0.35);
+	background-color: rgb(var(--color-ink-faint) / 0.45);
 	border-radius: 9999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+	background-color: rgb(var(--color-ink-faint) / 0.65);
 }
 
 @keyframes panelEnter {

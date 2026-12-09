@@ -1,6 +1,7 @@
 'use client';
 
 import axios, { AxiosResponse } from 'axios';
+import Image from 'next/image';
 import { Icon } from '@iconify/react';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -143,12 +144,14 @@ const ConnectSpotify = ({ authUrl }: { authUrl: string }) => {
 			{/* Concentric card: outer 28px, padding 16px -> inner buttons 12px */}
 			<div className='animate-modal-enter w-full max-w-sm rounded-[28px] bg-surface p-4 shadow-popover flex flex-col items-center text-center gap-6'>
 				<div className='flex flex-col items-center gap-3 pt-4 px-2'>
-					<span className='flex h-12 w-12 items-center justify-center rounded-[12px] bg-brand text-white'>
-						<Icon
-							icon='material-symbols:music-note-rounded'
-							className='h-6 w-6'
-						/>
-					</span>
+					<Image
+						src='/logo.png'
+						alt='HearItFresh logo'
+						width={48}
+						height={48}
+						priority
+						className='h-12 w-12 object-contain'
+					/>
 
 					{isAuthInProgress ? (
 						<div className='flex flex-col items-center gap-3 py-2'>

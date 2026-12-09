@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { Icon } from '@iconify/react';
 
 import ScrollFade from './ScrollFade';
+import InfoTooltip from './InfoTooltip';
 import { useGeneralState } from '@/app/context/generalStateContext';
 import { useInput } from '@/app/context/inputContext';
 import { useLoading } from '@/app/context/loadingContext';
@@ -120,18 +121,12 @@ const PlaylistInput = () => {
 								Paste a Spotify or YouTube Music link to pick seed songs
 							</span>
 						)}
-						<span
-							className='relative flex items-center group cursor-help shrink-0'
-							aria-label='Upload a playlist to select songs for matching'>
-							<Icon
-								icon='material-symbols:info-outline-rounded'
-								className='h-4 w-4 text-ink-faint transition-colors duration-150 group-hover:text-brand'
-							/>
-							<span className='pointer-events-none absolute right-0 bottom-full mb-2 w-60 rounded-[12px] bg-surface-elevated p-3 text-t-sm text-ink shadow-popover opacity-0 scale-95 origin-bottom-right transition-[opacity,transform] duration-150 ease-ease-out-expo group-hover:opacity-100 group-hover:scale-100 z-20'>
-								Paste any public Spotify or YouTube Music playlist link to pick
-								5–10 seed tracks and discover matching songs.
-							</span>
-						</span>
+						<InfoTooltip
+							label='Upload a playlist to select songs for matching'
+							width={240}>
+							Paste any public Spotify or YouTube Music playlist link to pick
+							5–10 seed tracks and discover matching songs.
+						</InfoTooltip>
 					</div>
 				</div>
 
@@ -225,14 +220,8 @@ const PlaylistInput = () => {
 										<span>{SEED_ROLE_UI[role].label}</span>
 									</span>
 								))}
-								<span
-									className='relative inline-flex items-center group cursor-help'
-									aria-label='What the seed colours mean'>
-									<Icon
-										icon='material-symbols:info-outline-rounded'
-										className='h-4 w-4 text-ink-faint transition-colors duration-150 group-hover:text-brand'
-									/>
-									<span className='pointer-events-none absolute left-0 sm:left-auto sm:right-0 bottom-full mb-2 w-64 rounded-[12px] bg-surface-elevated p-3 text-t-sm text-ink shadow-popover opacity-0 scale-95 transition-[opacity,transform] duration-150 ease-ease-out-expo group-hover:opacity-100 group-hover:scale-100 z-20 flex flex-col gap-2'>
+								<InfoTooltip label='What the seed colours mean' width={264}>
+									<div className='flex flex-col gap-2'>
 										{SEED_ROLES.map((role) => (
 											<span key={role}>
 												<span className='font-semibold'>
@@ -243,8 +232,8 @@ const PlaylistInput = () => {
 												</span>
 											</span>
 										))}
-									</span>
-								</span>
+									</div>
+								</InfoTooltip>
 							</div>
 						) : (
 							<div />
@@ -270,8 +259,12 @@ const PlaylistInput = () => {
 					<ScrollFade
 						orientation='vertical'
 						fadeColor='surface-subtle'
+						showScrollHint
+						scrollHintLabel='More songs'
+						hideScrollbar
 						className='rounded-[12px]'
-						scrollClassName='grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[340px]'>
+						scrollClassName='max-h-[340px]'
+						contentClassName='grid grid-cols-1 sm:grid-cols-2 gap-2 pb-1'>
 						{extractedSongs.map((song) => {
 							const selected = seedRoles.has(song.id);
 							const role = isArtistMode ? undefined : seedRoles.get(song.id);

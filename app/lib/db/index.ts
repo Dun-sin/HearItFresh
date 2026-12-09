@@ -146,11 +146,17 @@ export async function removeUserHistory(
 	artistToRemove: string,
 ): Promise<string> {
 	try {
-		const history = await getUserHistory(userId);
-		const currentHistory: HistoryEntry[] = history ? history : [];
+		const userRecord = await prisma.user.findUnique({
+			where: { userId },
+			select: { history: true },
+		});
+		const currentHistory =
+			(userRecord?.history as unknown as HistoryEntry[]) ?? [];
 
 		const updatedHistory = currentHistory.filter(
-			(entry: HistoryEntry) => entry.text !== artistToRemove,
+			(entry: HistoryEntry) =>
+				entry.text !== artistToRemove &&
+				entry.sourcePlaylist?.id !== artistToRemove,
 		);
 
 		await prisma.user.update({
