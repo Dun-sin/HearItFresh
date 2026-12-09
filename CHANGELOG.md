@@ -1,3 +1,11 @@
+# [1.62.0](https://github.com/Dun-sin/HearItFresh/compare/v1.61.0...v1.62.0) (2026-12-09)
+
+
+### Features
+
+* add 0.42 default audio similarity cutoff ([4450294](https://github.com/Dun-sin/HearItFresh/commit/4450294e72aed8eea3dafb456ed31439077857e2))
+* **playlist:** implement different sound filtering and improve track retrieval ([799b8ce](https://github.com/Dun-sin/HearItFresh/commit/799b8ce98a42eb515d11b6f0aecab3a144494a1e))
+
 # [1.61.0](https://github.com/Dun-sin/HearItFresh/compare/v1.60.0...v1.61.0) (2026-12-09)
 
 
