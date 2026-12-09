@@ -1,3 +1,10 @@
+# [1.61.0](https://github.com/Dun-sin/HearItFresh/compare/v1.60.0...v1.61.0) (2026-12-09)
+
+
+### Features
+
+* add 0.38 audio cutoff, 70/30 MERT/CLAP balance, and htdemucs vocal intensity ([dc6f934](https://github.com/Dun-sin/HearItFresh/commit/dc6f9340e854c9a8709b3c548c99c9df34a9d3c5))
+
 # [1.60.0](https://github.com/Dun-sin/HearItFresh/compare/v1.59.0...v1.60.0) (2026-12-09)
 
 
