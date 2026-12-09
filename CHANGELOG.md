@@ -1,3 +1,10 @@
+# [1.60.0](https://github.com/Dun-sin/HearItFresh/compare/v1.59.0...v1.60.0) (2026-12-09)
+
+
+### Features
+
+* **ui:** implement loading state for playlist track fetching ([43d506e](https://github.com/Dun-sin/HearItFresh/commit/43d506ef84924c6914c0686caa1fd3a6dfcaf254))
+
 # [1.59.0](https://github.com/Dun-sin/HearItFresh/compare/v1.58.0...v1.59.0) (2026-12-09)
 
 
