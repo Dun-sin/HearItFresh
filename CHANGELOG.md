@@ -1,3 +1,10 @@
+# [1.59.0](https://github.com/Dun-sin/HearItFresh/compare/v1.58.0...v1.59.0) (2026-12-09)
+
+
+### Features
+
+* **ui:** enhance user experience with tooltips, improved scrolling, and history management ([08c2774](https://github.com/Dun-sin/HearItFresh/commit/08c277461f4efa8b4bb9953abdac802ac56ac35c))
+
 # [1.58.0](https://github.com/Dun-sin/HearItFresh/compare/v1.57.0...v1.58.0) (2026-12-08)
 
 
