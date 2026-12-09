@@ -49,6 +49,7 @@ import {
 	blendLyricAndAudioRank,
 	filterDifferentSound,
 	hasSoundMix,
+	passesAudioCutoff,
 	pickAndInterleaveSoundMix,
 	scoreAudioAgainstSeeds,
 	type AudioScore,
@@ -319,6 +320,7 @@ export type ScoringFilters = {
 	seedAudioEmbeddings?: AudioEmbeddingPair[];
 	audioBudget?: AudioBudget;
 	ignoreGenre?: boolean;
+	enforceAudioCutoff?: boolean;
 };
 
 /** Drops songs whose earliest known release falls outside the range. */
@@ -346,6 +348,7 @@ export async function scoreTracks(
 		seedAudioEmbeddings = [],
 		audioBudget = createAudioBudget(),
 		ignoreGenre = false,
+		enforceAudioCutoff = true,
 	}: ScoringFilters = {},
 ): Promise<ScoredCandidate[]> {
 	const filtering = hasActiveThemeFilter(themeFilters);
@@ -451,7 +454,7 @@ export async function scoreTracks(
 			: Promise.resolve(new Map<string, AudioEmbeddingPair | null>()),
 	]);
 
-	const ranked = kept
+	const scored = kept
 		.filter(({ name, song }) => !isInstrumental(name, features.get(song.id)))
 		.map(({ song, ...candidate }) => ({
 			...candidate,
@@ -461,8 +464,19 @@ export async function scoreTracks(
 				{ ignoreGenre },
 			),
 			pace: paceOf(features.get(song.id)),
-		}))
-		.sort(byRankDesc);
+		}));
+
+	const ranked = (
+		enforceAudioCutoff
+			? scored.filter((c) => passesAudioCutoff(c.audioScore))
+			: scored
+	).sort(byRankDesc);
+
+	if (enforceAudioCutoff && ranked.length < scored.length) {
+		console.log(
+			`[Audio Cutoff] Dropped ${scored.length - ranked.length}/${scored.length} tracks below sonic cutoff`,
+		);
+	}
 
 	return uniqueSongs(
 		ranked,

@@ -4,8 +4,17 @@ import type { AudioEmbeddingPair, AudioIntensity } from './embed';
 export type SoundMix = { similar: number };
 
 export const DEFAULT_SOUND_MIX: SoundMix = { similar: 50 };
+/** Minimum sonic similarity required in default matching mode (tracks without previews pass through). */
+export const AUDIO_CUTOFF = 0.42;
 /** Tracks scoring at or above this sonic similarity are excluded in "different sound" mode. */
 export const DIFFERENT_SOUND_MAX_SIMILARITY = 0.55;
+
+export function passesAudioCutoff(audioScore?: number | null): boolean {
+	if (typeof audioScore !== 'number' || !Number.isFinite(audioScore)) {
+		return true;
+	}
+	return audioScore >= AUDIO_CUTOFF;
+}
 
 export type AudioScore = {
 	audioScore: number | null;

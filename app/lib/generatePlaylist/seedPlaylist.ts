@@ -19,6 +19,7 @@ import { expandWithRelatedArtists } from './relatedArtists';
 import { loadPlaylistHistory } from './history';
 import { createPaceBudget } from '../pace/reccobeats';
 import { createAudioBudget, createSeedAudioBudget } from '../audio/persist';
+import { hasSoundMix } from '../audio/similarity';
 
 export async function generateSeedPlaylist(
 	seeds: SeedInput[],
@@ -53,6 +54,11 @@ export async function generateSeedPlaylist(
 		const paceBudget = createPaceBudget();
 		const history = await loadPlaylistHistory(userId, provider);
 
+		const paceMix = options?.paceMix;
+		const soundMix = options?.soundMix;
+		const isDifferentSound = options?.isDifferentSound;
+		const enforceAudioCutoff = !isDifferentSound && !hasSoundMix(soundMix);
+
 		const dbMatches = await findDbMatches(
 			seedEmbeddings,
 			seeds.map((s) => s.id),
@@ -66,13 +72,10 @@ export async function generateSeedPlaylist(
 				seedAudioEmbeddings,
 				audioBudget,
 				ignoreGenre: options?.ignoreGenre,
+				enforceAudioCutoff,
 			},
 		);
 		throwIfAborted();
-
-		const paceMix = options?.paceMix;
-		const soundMix = options?.soundMix;
-		const isDifferentSound = options?.isDifferentSound;
 
 		if (PLAYLIST_SIZE - fillableCount(dbMatches, paceMix) <= 10) {
 			return await finalizeTracks(dbMatches, {

@@ -33,6 +33,7 @@ import { getSpotifyStats } from '../spotify';
 import type { PaceBudget } from '../pace/reccobeats';
 import type { AudioEmbeddingPair } from '../audio/embed';
 import type { AudioBudget } from '../audio/persist';
+import { hasSoundMix } from '../audio/similarity';
 
 const PACED_FETCH = { maxArtists: 160, albumsPerArtist: 2 };
 const THEMED_FETCH = { maxArtists: 130, albumsPerArtist: 2 };
@@ -164,6 +165,8 @@ export async function expandWithRelatedArtists({
 					seedAudioEmbeddings,
 					audioBudget,
 					ignoreGenre: options?.ignoreGenre,
+					enforceAudioCutoff:
+						!options?.isDifferentSound && !hasSoundMix(options?.soundMix),
 				},
 			);
 			throwIfAborted();
