@@ -46,6 +46,7 @@ import {
 	type AudioEmbeddableRow,
 } from '../audio/persist';
 import {
+	DIFFERENT_SOUND_MAX_SIMILARITY,
 	blendLyricAndAudioRank,
 	filterDifferentSound,
 	hasSoundMix,
@@ -509,29 +510,54 @@ function pickPacedTracks<T extends RankedRef>(
 	return pickPaceMix(ranked, paceMix, PLAYLIST_SIZE);
 }
 
-export function fillableCount(refs: RankedRef[], paceMix?: PaceMix): number {
+function differentSoundEligible<T extends Partial<AudioScore>>(refs: T[]): T[] {
+	const hasAnyAudio = refs.some(
+		(r) => typeof r.audioScore === 'number' && Number.isFinite(r.audioScore),
+	);
+	if (!hasAnyAudio) return refs;
+
+	return refs.filter(
+		(r) =>
+			typeof r.audioScore === 'number' &&
+			Number.isFinite(r.audioScore) &&
+			r.audioScore < DIFFERENT_SOUND_MAX_SIMILARITY,
+	);
+}
+
+export function fillableCount(
+	refs: RankedRef[],
+	paceMix?: PaceMix,
+	isDifferentSound?: boolean,
+): number {
+	const eligible = isDifferentSound ? differentSoundEligible(refs) : refs;
 	return hasPaceMix(paceMix)
-		? pickPacedTracks(refs, paceMix).length
-		: refs.length;
+		? pickPacedTracks(eligible, paceMix).length
+		: eligible.length;
 }
 
 /** Best candidates worth resolving, budgeted per pace bucket when a mix is set. */
 export function selectForResolve(
 	scored: ScoredCandidate[],
-	existing: Paced[],
+	existing: (Paced & Partial<AudioScore>)[],
 	paceMix?: PaceMix,
+	isDifferentSound?: boolean,
 ): ScoredCandidate[] {
+	const eligibleExisting = isDifferentSound
+		? differentSoundEligible(existing)
+		: existing;
+
 	if (!hasPaceMix(paceMix)) {
 		return scored.slice(
 			0,
-			Math.max(PLAYLIST_SIZE - existing.length, 0) + RESOLVE_HEADROOM,
+			Math.max(PLAYLIST_SIZE - eligibleExisting.length, 0) + RESOLVE_HEADROOM,
 		);
 	}
 
 	const eligible = capPerArtist(scored);
 	const target = paceTargets(PLAYLIST_SIZE, paceMix);
 	const take = (pace: Pace) => {
-		const need = target[pace] - existing.filter((r) => r.pace === pace).length;
+		const need =
+			target[pace] - eligibleExisting.filter((r) => r.pace === pace).length;
 		if (need <= 0) return [];
 
 		const headroom = Math.ceil((RESOLVE_HEADROOM * target[pace]) / PLAYLIST_SIZE);

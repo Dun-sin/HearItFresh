@@ -342,10 +342,11 @@ export async function getArtistAlbumsById(
 	try {
 		const data = await retrySpotify(
 			`getArtistAlbumsById ${artistName}`,
-			() => spotifyApi.getArtistAlbums(artistId, {
-				limit: hasYearRange(yearRange) ? 50 : 10,
-				include_groups: 'album',
-			}),
+			() =>
+				spotifyApi.getArtistAlbums(artistId, {
+					limit: 50,
+					include_groups: 'album,single',
+				}),
 			signal,
 		);
 
@@ -353,9 +354,40 @@ export async function getArtistAlbumsById(
 			inYearRange(yearFromReleaseDate(item.release_date), yearRange),
 		);
 
-		return shuffle(deduplicated)
-			.slice(0, Math.min(maxAlbums, deduplicated.length))
-			.map((item) => item.id);
+		const albums = deduplicated.filter((item) => item.album_type === 'album');
+		const singles = deduplicated.filter((item) => item.album_type === 'single');
+
+		const pickedAlbums = shuffle(albums).slice(
+			0,
+			Math.min(maxAlbums, albums.length),
+		);
+
+		// Each full album yields up to 2 tracks in getAllTracks. For any unfilled
+		// album slots, top up with singles: 2 one-track singles = 1 album slot
+		// (or 1 multi-track EP = 1 album slot) so the track pool isn't cut short.
+		const remainingSlots = maxAlbums - pickedAlbums.length;
+		if (remainingSlots <= 0 || singles.length === 0) {
+			return pickedAlbums.map((item) => item.id);
+		}
+
+		const pickedAlbumTitles = new Set(
+			pickedAlbums.map((a) => normalizeAlbumTitle(a.name)),
+		);
+		const candidateSingles = shuffle(
+			singles.filter((s) => !pickedAlbumTitles.has(normalizeAlbumTitle(s.name))),
+		);
+
+		const neededTracks = remainingSlots * 2;
+		const pickedSingles: typeof singles = [];
+		let singleTrackYield = 0;
+
+		for (const single of candidateSingles) {
+			if (singleTrackYield >= neededTracks) break;
+			pickedSingles.push(single);
+			singleTrackYield += Math.min(single.total_tracks ?? 1, 2);
+		}
+
+		return [...pickedAlbums, ...pickedSingles].map((item) => item.id);
 	} catch (err: any) {
 		if (signal?.aborted) throw err;
 		console.error(
@@ -468,24 +500,37 @@ export async function getTrackReleaseYears(
 
 export async function getTracks(
 	albums: string[],
+	signal?: AbortSignal,
 ): Promise<trackTypes | { isError: boolean; err: any }> {
-	const tracks: trackTypes[] = [];
+	const albumTracks: singleTrack[] = [];
+	const singleTracks: singleTrack[] = [];
 	const subArrays = convertToSubArray(albums);
 	const normalizeTrackKey = (name: string, artistName: string) =>
 		`${cleanMusicMetadata(name).toLowerCase().trim()}|${cleanMusicMetadata(artistName).toLowerCase().trim()}`;
 
-	try {
-		// Loop through each subarray of album IDs
-		for (const subArray of subArrays) {
-			let subTracks: singleTrack[] = [];
-			// Call the Spotify Web API's getAlbums method with the subarray of IDs
-			const data = await retrySpotify(`albums (${subArray.length})`, () =>
-				spotifyApi.getAlbums(subArray),
-			);
+	let failedBatches = 0;
+	let succeededBatches = 0;
+	let lastErr: any = null;
 
-			data.body.albums.forEach((item) =>
+	// Loop through each subarray of album IDs
+	for (const subArray of subArrays) {
+		if (signal?.aborted) throw new Error('Aborted');
+		try {
+			// Call the Spotify Web API's getAlbums method with the subarray of IDs
+			const data = await retrySpotify(
+				`albums (${subArray.length})`,
+				() => spotifyApi.getAlbums(subArray),
+				signal,
+			);
+			succeededBatches++;
+
+			data.body.albums.forEach((item) => {
+				if (!item?.tracks?.items) return;
+				const dest =
+					item.album_type === 'single' ? singleTracks : albumTracks;
 				item.tracks.items.forEach((track) => {
-					subTracks.push({
+					if (!track || isAlternateVersion(track.name)) return;
+					dest.push({
 						name: track.name,
 						albumName: item.name,
 						uri: track.uri,
@@ -496,27 +541,34 @@ export async function getTracks(
 							'Unknown Artist',
 						releaseYear: yearFromReleaseDate(item.release_date),
 					});
-				}),
-			);
-			// drop versions first, or a live cut listed before the original wins the dedupe
-			subTracks = subTracks
-				.filter((track) => !isAlternateVersion(track.name))
-				.filter((track, index, self) => {
-					const trackKey = normalizeTrackKey(track.name, track.artistName);
-					return !self.some(
-						(existing, existingIndex) =>
-							existingIndex < index &&
-							normalizeTrackKey(existing.name, existing.artistName) === trackKey,
-					);
 				});
-
-			tracks.push(subTracks.flat());
+			});
+		} catch (err: any) {
+			if (signal?.aborted) throw err;
+			failedBatches++;
+			lastErr = err;
+			console.warn(
+				`getTracks: album batch (${subArray.length} albums) failed, keeping other batches: ${formatApiError(err)}`,
+			);
 		}
-
-		return tracks.flat();
-	} catch (err: any) {
-		return { isError: true, err };
 	}
+
+	if (failedBatches > 0 && succeededBatches === 0) {
+		return { isError: true, err: lastErr };
+	}
+
+	// Dedupe across all batches with full albums first so a single release
+	// never duplicates (or displaces) a track from an album we already fetched.
+	const seenKeys = new Set<string>();
+	const deduped: singleTrack[] = [];
+	for (const track of [...albumTracks, ...singleTracks]) {
+		const key = normalizeTrackKey(track.name, track.artistName);
+		if (seenKeys.has(key)) continue;
+		seenKeys.add(key);
+		deduped.push(track);
+	}
+
+	return deduped;
 }
 
 export async function getUserTopArtists() {

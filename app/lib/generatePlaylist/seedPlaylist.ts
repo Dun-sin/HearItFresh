@@ -77,7 +77,7 @@ export async function generateSeedPlaylist(
 		);
 		throwIfAborted();
 
-		if (PLAYLIST_SIZE - fillableCount(dbMatches, paceMix) <= 10) {
+		if (PLAYLIST_SIZE - fillableCount(dbMatches, paceMix, isDifferentSound) <= 10) {
 			return await finalizeTracks(dbMatches, {
 				quotaExhausted: false,
 				paceMix,

@@ -326,7 +326,7 @@ export const getAllTracks = async (
 		console.log('getAllTracks called with empty albums list');
 		return [];
 	}
-	const tracks = await getTracks(albums);
+	const tracks = await getTracks(albums, signal);
 
 	if (signal?.aborted) throw new Error('Aborted');
 	if (!tracks || 'isError' in tracks) {
@@ -337,9 +337,13 @@ export const getAllTracks = async (
 		`getTracks returned total ${tracks.length} tracks across all albums`,
 	);
 
-	// arrange the tracks into sub arrays based on albums
+	// arrange the tracks into sub arrays based on album + artist
 	const subTracks = tracks.reduce((acc: trackTypes[], item) => {
-		const found = acc.find((arr) => arr[0].albumName === item.albumName);
+		const found = acc.find(
+			(arr) =>
+				arr[0].albumName === item.albumName &&
+				arr[0].artistName === item.artistName,
+		);
 		if (found) {
 			found.push(item);
 		} else {

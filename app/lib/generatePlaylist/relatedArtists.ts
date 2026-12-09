@@ -92,7 +92,13 @@ export async function expandWithRelatedArtists({
 			: undefined;
 
 	for (let attempt = 0; attempt < attempts; attempt++) {
-		if (fillableCount(accumulatedRefs, options?.paceMix) >= PLAYLIST_SIZE)
+		if (
+			fillableCount(
+				accumulatedRefs,
+				options?.paceMix,
+				options?.isDifferentSound,
+			) >= PLAYLIST_SIZE
+		)
 			break;
 		throwIfAborted();
 
@@ -175,6 +181,7 @@ export async function expandWithRelatedArtists({
 				scoredTracks,
 				accumulatedRefs,
 				options?.paceMix,
+				options?.isDifferentSound,
 			);
 
 			const { refs: newRefs, quotaExhausted } =
