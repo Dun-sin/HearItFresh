@@ -8,7 +8,8 @@ import {
 	type AlbumLookupOptions,
 } from './spotify';
 import { hasYearRange } from './releaseYear/range';
-import { singleTrack, trackTypes } from '../types';
+import { hasActiveThemeFilter } from './themes/filter';
+import { GenerationOptions, singleTrack, trackTypes } from '../types';
 import type { ProviderName } from './providers/types';
 
 import axios from 'axios';
@@ -34,7 +35,7 @@ export const SPOTIFY_PUBLIC_PLAYLIST_ERROR =
 
 const DEEZER_RELATED_LIMIT = 60;
 const DEEZER_RELATED_LIMIT_SPARSE = 80;
-const DEEZER_RELATED_LIMIT_NOT_POPULAR = 100;
+const DEEZER_RELATED_LIMIT_MAX = 100;
 const SPARSE_ARTIST_POOL_THRESHOLD = 6;
 /**
  * Conservative Deezer `nb_fan` pre-filter for the non-popular path.
@@ -447,7 +448,10 @@ export type RelatedArtistPool = RelatedArtistCandidate[][];
 
 export async function fetchRelatedArtistPool(
 	artistNames: string[],
-	options: { isNotPopular: boolean; isDifferent: boolean },
+	options: Pick<
+		GenerationOptions,
+		'isNotPopular' | 'isDifferent' | 'themeFilters' | 'isDifferentSound' | 'yearRange'
+	>,
 	signal?: AbortSignal,
 ): Promise<RelatedArtistPool> {
 	const relatedArtistsPerSeed: RelatedArtistPool = [];
@@ -500,7 +504,10 @@ export function pickRelatedArtists(
 
 export async function getRelatedArtists(
 	artistName: string,
-	options: { isNotPopular: boolean; isDifferent: boolean },
+	options: Pick<
+		GenerationOptions,
+		'isNotPopular' | 'isDifferent' | 'themeFilters' | 'isDifferentSound' | 'yearRange'
+	>,
 	signal?: AbortSignal,
 	sourceArtistCount?: number,
 ): Promise<RelatedArtistCandidate[]> {
@@ -512,12 +519,15 @@ export async function getRelatedArtists(
 		const deezerId = search?.data?.[0]?.id;
 		if (!deezerId) return [];
 
-		const limit = options.isNotPopular
-			? DEEZER_RELATED_LIMIT_NOT_POPULAR
-			: sourceArtistCount !== undefined &&
-				  sourceArtistCount < SPARSE_ARTIST_POOL_THRESHOLD
-				? DEEZER_RELATED_LIMIT_SPARSE
-				: DEEZER_RELATED_LIMIT;
+		const limit =
+			options.isNotPopular || hasActiveThemeFilter(options.themeFilters)
+				? DEEZER_RELATED_LIMIT_MAX
+				: options.isDifferentSound ||
+					  hasYearRange(options.yearRange) ||
+					  (sourceArtistCount !== undefined &&
+							sourceArtistCount < SPARSE_ARTIST_POOL_THRESHOLD)
+					? DEEZER_RELATED_LIMIT_SPARSE
+					: DEEZER_RELATED_LIMIT;
 
 		const { data } = await axios.get(
 			`https://api.deezer.com/artist/${deezerId}/related?limit=${limit}`,
