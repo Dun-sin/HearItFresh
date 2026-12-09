@@ -16,13 +16,13 @@ export type AudioScore = {
 
 /**
  * Model blend when both MERT and CLAP are present:
- * - MERT (55%): pure musicality (harmony, rhythm, vocal phrasing)
- * - CLAP (45%): broad sonic vibe, genre & production style
- * Combined with the loudness/harshness/flux intensity penalty to separate
- * screamy/intense delivery from soft delivery within the same genre.
+ * - MERT (70%): pure musicality (harmony, rhythm, vocal phrasing)
+ * - CLAP (30%): gentle genre/vibe guardrail
+ * Combined with the isolated-vocal intensity penalty (harshness, flux, loudness)
+ * to separate screamy/intense delivery from clean or soft vocals.
  */
-export const DEFAULT_MERT_WEIGHT = 0.55;
-export const DEFAULT_CLAP_WEIGHT = 0.45;
+export const DEFAULT_MERT_WEIGHT = 0.7;
+export const DEFAULT_CLAP_WEIGHT = 0.3;
 export const DEFAULT_AUDIO_RANK_WEIGHT = 0.35;
 
 const INTENSITY_PENALTY_WEIGHT = 0.55;
@@ -37,16 +37,19 @@ export function calibrateMertCosine(rawCosine: number): number {
 	);
 }
 
-/** Normalized [0, 1] distance in loudness, high-frequency harshness, and spectral flux. */
+/**
+ * Normalized [0, 1] distance in isolated-vocal harshness (>2.5 kHz), flux, and
+ * loudness. Harshness leads since it cleanly separates screamy vs. clean vs. soft vocals.
+ */
 export function intensityDistance(
 	a: AudioIntensity | null | undefined,
 	b: AudioIntensity | null | undefined,
 ): number | null {
 	if (!a || !b) return null;
-	const dLoud = Math.min(Math.abs(a.p90_db - b.p90_db) / 12.0, 1);
-	const dHarsh = Math.min(Math.abs(a.harshness - b.harshness) / 0.25, 1);
-	const dFlux = Math.min(Math.abs(a.flux - b.flux) / 0.15, 1);
-	return 0.45 * dLoud + 0.35 * dHarsh + 0.2 * dFlux;
+	const dHarsh = Math.min(Math.abs(a.harshness - b.harshness) / 0.18, 1);
+	const dFlux = Math.min(Math.abs(a.flux - b.flux) / 0.2, 1);
+	const dLoud = Math.min(Math.abs(a.p90_db - b.p90_db) / 10.0, 1);
+	return 0.5 * dHarsh + 0.3 * dFlux + 0.2 * dLoud;
 }
 
 export type ScoreAudioOptions = {

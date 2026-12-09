@@ -2,7 +2,7 @@ import axios from 'axios';
 import { axiosErrors, withRetry } from '../retry';
 import { formatApiError } from '../utils';
 
-export const AUDIO_EMBEDDING_VERSION = 1;
+export const AUDIO_EMBEDDING_VERSION = 2;
 export const CLAP_DIM = 512;
 export const MERT_DIM = 768;
 

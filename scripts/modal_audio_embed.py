@@ -34,13 +34,15 @@ app = modal.App("hearitfresh-audio-embed")
 
 
 def _prefetch_models():
-    """Downloads MERT + CLAP weights into the image at build time for fast cold starts."""
+    """Downloads MERT + CLAP + htdemucs weights into the image at build time for fast cold starts."""
+    from demucs.pretrained import get_model as get_demucs_model
     from transformers import AutoModel, ClapModel, ClapProcessor, Wav2Vec2FeatureExtractor
 
     Wav2Vec2FeatureExtractor.from_pretrained(MERT_MODEL_ID, trust_remote_code=True)
     AutoModel.from_pretrained(MERT_MODEL_ID, trust_remote_code=True)
     ClapProcessor.from_pretrained(CLAP_MODEL_ID)
     ClapModel.from_pretrained(CLAP_MODEL_ID)
+    get_demucs_model("htdemucs")
 
 
 image = (
@@ -52,6 +54,8 @@ image = (
         "numpy>=1.26.0",
         "pydantic>=2.7.0",
         "torch>=2.3.0",
+        "torchaudio>=2.3.0",
+        "demucs>=4.0.0",
         "transformers>=4.44.0",
         "nnAudio>=0.3.3",
     )
@@ -59,7 +63,8 @@ image = (
 )
 
 
-def _decode_audio_pcm(audio_bytes: bytes, sample_rate: int):
+def _decode_audio_pcm_stereo(audio_bytes: bytes, sample_rate: int):
+    """Decodes MP3/M4A preview bytes into stereo [2, T] float32 PCM via ffmpeg."""
     import numpy as np
 
     with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as tmp:
@@ -78,7 +83,7 @@ def _decode_audio_pcm(audio_bytes: bytes, sample_rate: int):
                 "-f",
                 "f32le",
                 "-ac",
-                "1",
+                "2",
                 "-ar",
                 str(sample_rate),
                 "pipe:1",
@@ -86,7 +91,7 @@ def _decode_audio_pcm(audio_bytes: bytes, sample_rate: int):
             capture_output=True,
             check=True,
         )
-        return np.frombuffer(proc.stdout, dtype=np.float32)
+        return np.frombuffer(proc.stdout, dtype=np.float32).reshape(-1, 2).T
     finally:
         try:
             os.remove(tmp_path)
@@ -116,6 +121,7 @@ class AudioEmbedder:
     def load_models(self):
         import threading
         import torch
+        from demucs.pretrained import get_model as get_demucs_model
         from transformers import AutoModel, ClapModel, ClapProcessor, Wav2Vec2FeatureExtractor
 
         self.gpu_lock = threading.Lock()
@@ -132,6 +138,9 @@ class AudioEmbedder:
         self.clap_processor = ClapProcessor.from_pretrained(CLAP_MODEL_ID)
         self.clap_model = ClapModel.from_pretrained(CLAP_MODEL_ID).to(self.device)
         self.clap_model.eval()
+
+        self.demucs_model = get_demucs_model("htdemucs").to(self.device)
+        self.demucs_model.eval()
 
     def _intensity_metrics(self, wav_mono, sr: int) -> dict[str, float]:
         import numpy as np
@@ -156,11 +165,39 @@ class AudioEmbedder:
         flux = float(np.mean(np.linalg.norm(np.diff(spec_norm, axis=0), axis=1)))
         return {"p90_db": p90_db, "harshness": harshness, "flux": flux}
 
-    def _embed_mert(self, waveform_24k) -> tuple[list[float], dict[str, float]]:
+    def _extract_vocal_intensity(self, wav_48k_stereo, fallback_mono_24k) -> dict[str, float]:
+        """Isolates the vocal stem with htdemucs on GPU and measures vocal loudness/harshness/flux."""
+        import torch
+        import torchaudio
+        from demucs.apply import apply_model
+
+        try:
+            # First 20s is plenty for vocal delivery and keeps GPU inference under ~0.7s
+            stereo_20s = torch.from_numpy(wav_48k_stereo[:, : 48000 * 20].copy()).to(self.device)
+            stereo_44k = torchaudio.functional.resample(stereo_20s, 48000, 44100).unsqueeze(0)
+            with torch.no_grad():
+                sources = apply_model(
+                    self.demucs_model, stereo_44k, shifts=0, split=True, progress=False
+                )[0]
+            # htdemucs source order: ['drums', 'bass', 'other', 'vocals']
+            vocals_mono_44k = sources[3].mean(dim=0)
+            vocals_24k = (
+                torchaudio.functional.resample(vocals_mono_44k, 44100, 24000)
+                .cpu()
+                .numpy()
+            )
+            metrics = self._intensity_metrics(vocals_24k, 24000)
+            # Fall back to full-mix intensity if vocals are effectively silent (instrumental)
+            if metrics["p90_db"] < -45.0:
+                return self._intensity_metrics(fallback_mono_24k, 24000)
+            return metrics
+        except Exception:
+            return self._intensity_metrics(fallback_mono_24k, 24000)
+
+    def _embed_mert(self, waveform_24k) -> list[float]:
         import torch
 
         sr = self.mert_processor.sampling_rate  # 24000 Hz
-        intensity = self._intensity_metrics(waveform_24k, sr)
         inputs = self.mert_processor(waveform_24k, sampling_rate=sr, return_tensors="pt")
         inputs = {k: v.to(self.device) for k, v in inputs.items()}
 
@@ -172,7 +209,7 @@ class AudioEmbedder:
             else:
                 pooled = outputs.last_hidden_state.mean(dim=1).squeeze(0).cpu().numpy()
 
-        return _l2_normalize(pooled), intensity
+        return _l2_normalize(pooled)
 
     def _embed_clap(self, waveform_48k) -> list[float]:
         import torch
@@ -192,10 +229,11 @@ class AudioEmbedder:
         import numpy as np
         from scipy.signal import resample_poly
 
-        # Decode once at 48 kHz and downsample 2:1 in-memory for MERT (24 kHz)
-        wav_48k = _decode_audio_pcm(audio_bytes, 48000)[: 48000 * 30]
-        wav_24k = (
-            resample_poly(wav_48k, 1, 2).astype(np.float32)
+        # Decode once at 48 kHz stereo; derive mono 48 kHz (CLAP), mono 24 kHz (MERT), and stereo 44.1 kHz (htdemucs)
+        wav_48k_stereo = _decode_audio_pcm_stereo(audio_bytes, 48000)[:, : 48000 * 30]
+        wav_48k_mono = wav_48k_stereo.mean(axis=0).astype(np.float32)
+        wav_24k_mono = (
+            resample_poly(wav_48k_mono, 1, 2).astype(np.float32)
             if "mert" in models
             else None
         )
@@ -205,10 +243,11 @@ class AudioEmbedder:
         clap_vec = None
 
         with self.gpu_lock:
-            if "mert" in models and wav_24k is not None:
-                mert_vec, intensity = self._embed_mert(wav_24k)
+            if "mert" in models and wav_24k_mono is not None:
+                mert_vec = self._embed_mert(wav_24k_mono)
+                intensity = self._extract_vocal_intensity(wav_48k_stereo, wav_24k_mono)
             if "clap" in models:
-                clap_vec = self._embed_clap(wav_48k)
+                clap_vec = self._embed_clap(wav_48k_mono)
 
         return {"mert": mert_vec, "clap": clap_vec, "intensity": intensity}
 
