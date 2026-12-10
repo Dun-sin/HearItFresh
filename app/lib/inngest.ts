@@ -21,6 +21,10 @@ const inngestGet = async (url: string, errorMessage: string) => {
 		return data;
 	} catch (err) {
 		if (axios.isAxiosError(err) && err.response) {
+			console.error(
+				`[inngest] GET ${url} failed (${err.response.status}):`,
+				err.response.data,
+			);
 			throw new Error(`${errorMessage}: ${err.response.status}`);
 		}
 		throw err;

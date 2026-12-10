@@ -84,17 +84,63 @@ export async function GET(req: Request) {
 	}
 
 	if (record.inngestRunId) {
-		const run = await getInngestRunStatus(record.inngestRunId);
-		const { status, output, raw } = normalizeRun(run);
 		const persistedOutput = formatPlaylistOutput(record);
+		try {
+			const run = await getInngestRunStatus(record.inngestRunId);
+			const { status, output, raw } = normalizeRun(run);
 
-		return Response.json({
-			status,
-			output,
-			runId: record.inngestRunId,
-			lastPlaylist: persistedOutput,
-			errorMessage: userFacingError(status, raw),
-		});
+			return Response.json({
+				status,
+				output: output ?? (status === 'Completed' ? persistedOutput : null),
+				runId: record.inngestRunId,
+				lastPlaylist: persistedOutput,
+				errorMessage: userFacingError(status, raw),
+			});
+		} catch (error) {
+			console.error('[playlist/status] run lookup failed', error);
+			const dbStatus = record.status?.toLowerCase();
+			if (
+				dbStatus === 'completed' &&
+				persistedOutput?.link &&
+				persistedOutput?.name
+			) {
+				return Response.json({
+					status: 'Completed',
+					output: {
+						...persistedOutput,
+						...(record.playlistId ? { playlistId: record.playlistId } : {}),
+						ownedByUser: Boolean((record as any).ownedByUser),
+					},
+					runId: record.inngestRunId,
+					lastPlaylist: persistedOutput,
+				});
+			}
+			if (dbStatus === 'failed') {
+				return Response.json({
+					status: 'Failed',
+					output: null,
+					runId: record.inngestRunId,
+					lastPlaylist: persistedOutput,
+					errorMessage: isUserFacingError(record.errorMessage)
+						? record.errorMessage
+						: undefined,
+				});
+			}
+			if (dbStatus === 'cancelled') {
+				return Response.json({
+					status: 'Cancelled',
+					output: null,
+					runId: record.inngestRunId,
+					lastPlaylist: persistedOutput,
+				});
+			}
+			return Response.json({
+				status: 'Running',
+				output: null,
+				runId: record.inngestRunId,
+				lastPlaylist: persistedOutput,
+			});
+		}
 	}
 
 	let lastPlaylist = null;
