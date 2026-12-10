@@ -1,3 +1,10 @@
+# [1.64.0](https://github.com/Dun-sin/HearItFresh/compare/v1.63.0...v1.64.0) (2026-12-10)
+
+
+### Features
+
+* add spotify user connection ([#59](https://github.com/Dun-sin/HearItFresh/issues/59)) ([eefcfea](https://github.com/Dun-sin/HearItFresh/commit/eefcfea5fd6c317a6c248018de0888b704993758))
+
 # [1.63.0](https://github.com/Dun-sin/HearItFresh/compare/v1.62.0...v1.63.0) (2026-12-09)
 
 
