@@ -5,11 +5,14 @@ import { Icon } from '@iconify/react';
 
 import ScrollFade from './ScrollFade';
 import InfoTooltip from './InfoTooltip';
+import { useAuth } from '@/app/context/authContext';
 import { useGeneralState } from '@/app/context/generalStateContext';
 import { useInput } from '@/app/context/inputContext';
 import { useLoading } from '@/app/context/loadingContext';
 import { useOptions } from '@/app/context/optionsContext';
 import { useSeedSongs } from '@/app/context/seedSongsContext';
+import { connectUrl } from '@/app/lib/clientUtils';
+import { PROVIDER_META } from './OpenOnSpotify';
 import {
 	SEED_ROLES,
 	relatedSourceArtists,
@@ -67,11 +70,13 @@ const SEED_ROLE_UI: Record<
 
 const PlaylistInput = () => {
 	const { loading } = useLoading();
+	const { user, isAuthHydrated, isProviderConnected } = useAuth();
 	const { errorMessages } = useGeneralState();
 	const { spotifyPlaylist, playlistLink, setPlaylistLink } = useInput();
 	const { selectedArtist } = useOptions();
 	const isArtistMode = Boolean(selectedArtist);
 	const { spotifyConnected, source, setSeedSource } = useSeedSource();
+	const youtubeConnected = isProviderConnected('youtube');
 
 	const {
 		extractedSongs,
@@ -172,6 +177,47 @@ const PlaylistInput = () => {
 		</div>
 	);
 
+	const showConnectHint =
+		isAuthHydrated &&
+		extractedSongs.length === 0 &&
+		(!spotifyConnected || !youtubeConnected);
+
+	const connectHint = showConnectHint && (
+		<div className='flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-surface-subtle/60 px-2.5 py-1.5 text-t-sm text-ink-muted'>
+			<span>
+				{!spotifyConnected && !youtubeConnected
+					? 'Connect an account to save playlists to your library'
+					: !spotifyConnected
+						? 'Connect Spotify to pick from your listening & save to your library'
+						: 'Connect YouTube Music to create playlists there too'}
+			</span>
+			<div className='flex flex-wrap items-center gap-1'>
+				{!spotifyConnected && (
+					<a
+						href={connectUrl('spotify', user?.user_id)}
+						className='inline-flex h-6 items-center gap-1 rounded-[8px] bg-surface px-2 text-t-sm font-medium text-ink ring-1 ring-inset ring-line/[0.06] transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-surface-elevated hover:text-brand active:scale-[0.97]'>
+						<Icon
+							icon={PROVIDER_META.spotify.icon}
+							className='h-3 w-3 shrink-0'
+						/>
+						<span>Spotify</span>
+					</a>
+				)}
+				{!youtubeConnected && (
+					<a
+						href={connectUrl('youtube', user?.user_id)}
+						className='inline-flex h-6 items-center gap-1 rounded-[8px] bg-surface px-2 text-t-sm font-medium text-ink ring-1 ring-inset ring-line/[0.06] transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-surface-elevated hover:text-brand active:scale-[0.97]'>
+						<Icon
+							icon={PROVIDER_META.youtube.icon}
+							className='h-3 w-3 shrink-0'
+						/>
+						<span>YouTube Music</span>
+					</a>
+				)}
+			</div>
+		</div>
+	);
+
 	return (
 		<div className='flex flex-col w-full gap-3'>
 			{spotifyConnected ? (
@@ -190,6 +236,8 @@ const PlaylistInput = () => {
 			) : (
 				linkSection
 			)}
+
+			{connectHint}
 
 			{extractedSongs.length > 0 && (
 				/* Concentric tray: outer 20px (32 - 12), padding 8px -> inner cards 12px */

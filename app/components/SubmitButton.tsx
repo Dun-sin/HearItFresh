@@ -907,6 +907,7 @@ const SubmitButton = () => {
 			setErrorMessage(data.errorMessage ?? failedMessage);
 			endGeneration();
 			clearGuestGeneration();
+			if (payload.userId) void refreshHistory();
 			throw new Error(failedMessage);
 		} else if (data.status === 'Cancelled') {
 			console.warn('[pollForCompletion] Inngest reported job as Cancelled.');
@@ -914,6 +915,7 @@ const SubmitButton = () => {
 			setErrorMessage('Generation was cancelled');
 			endGeneration();
 			clearGuestGeneration();
+			if (payload.userId) void refreshHistory();
 			return;
 		} else if (
 			data.status === 'Pending' ||
@@ -975,6 +977,7 @@ const SubmitButton = () => {
 				console.warn('[handleCancel] Failed to cancel Inngest run:', e);
 			}
 		}
+		if (user?.user_id) void refreshHistory();
 		cancellationIdRef.current = null;
 		setFailed(false);
 		setErrorMessage(null);
@@ -1062,6 +1065,8 @@ const SubmitButton = () => {
 					},
 				);
 			}
+		} else {
+			void refreshHistory();
 		}
 	};
 
