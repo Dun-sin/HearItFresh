@@ -120,17 +120,19 @@ export async function expandWithRelatedArtists({
 	);
 	let artistPool: RelatedArtistPool | null = null;
 
+	const ROUND_2_MIN_TRACKS = 70;
 	const paced = hasPaceMix(options?.paceMix);
 	const attempts = paced ? 1 : 2;
 	const fetchLimits = resolveFetchLimits(options);
 
 	for (let attempt = 0; attempt < attempts; attempt++) {
+		const target = attempt === 0 ? PLAYLIST_SIZE : ROUND_2_MIN_TRACKS;
 		if (
 			fillableCount(
 				accumulatedRefs,
 				options?.paceMix,
 				options?.isDifferentSound,
-			) >= PLAYLIST_SIZE
+			) >= target
 		)
 			break;
 		throwIfAborted();

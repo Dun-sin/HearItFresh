@@ -117,6 +117,9 @@ const messageOf = (value: unknown, depth = 0): string | null => {
 	if (error && typeof error.message === 'string' && error.message) {
 		return error.message;
 	}
+	if (typeof record.message === 'string' && record.message) {
+		return record.message;
+	}
 	return messageOf(record.output, depth + 1);
 };
 
@@ -173,12 +176,19 @@ export const getInngestRunStatus = async (
 	runId: string,
 ): Promise<InngestRun | null> => {
 	const baseUrl = getInngestV2BaseUrl();
-
-	const json = await inngestGet(
-		`${baseUrl}/runs/${runId}/trace?include_output=true`,
-		'Failed to fetch run status',
-	);
-	return (json.data as InngestRun) ?? null;
+	try {
+		const json = await inngestGet(
+			`${baseUrl}/runs/${runId}`,
+			'Failed to fetch run status',
+		);
+		return ((json?.data ?? json) as InngestRun) ?? null;
+	} catch {
+		const json = await inngestGet(
+			`${baseUrl}/runs/${runId}/trace?include_output=true`,
+			'Failed to fetch run status',
+		);
+		return (json.data as InngestRun) ?? null;
+	}
 };
 
 export const getInngestEventRuns = async (
