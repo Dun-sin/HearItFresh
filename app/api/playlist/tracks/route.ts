@@ -1,9 +1,27 @@
 import { NextResponse } from 'next/server';
 import { getProvider, isProviderName } from '@/app/lib/providers';
-import type { ProviderAuthCtx } from '@/app/lib/providers/types';
+import type { ProviderAuthCtx, ProviderTrack } from '@/app/lib/providers/types';
+import { titleKey } from '@/app/lib/songKey';
 
 const getSpotifyStatusCode = (err: any) =>
 	err?.statusCode ?? err?.status ?? err?.response?.status ?? 500;
+
+function deduplicatePlaylistTracks(tracks: ProviderTrack[]): ProviderTrack[] {
+	const seenIds = new Set<string>();
+	const seenTitles = new Set<string>();
+
+	return tracks.filter((track) => {
+		const id = track?.externalId?.trim();
+		if (!id || seenIds.has(id)) return false;
+
+		const key = titleKey(track.name ?? '', track.artistNames?.[0] ?? '');
+		if (seenTitles.has(key)) return false;
+
+		seenIds.add(id);
+		seenTitles.add(key);
+		return true;
+	});
+}
 
 export async function POST(req: Request) {
 	try {
@@ -38,7 +56,7 @@ export async function POST(req: Request) {
 		}
 
 		return NextResponse.json({
-			tracks,
+			tracks: deduplicatePlaylistTracks(tracks),
 			provider: resolvedProvider,
 			playlist:
 				playlist && typeof playlist === 'object' && 'id' in playlist

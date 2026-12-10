@@ -1,8 +1,8 @@
 import type { GenerationOptions } from '@/app/types';
 import { hasActiveThemeFilter } from '../themes/filter';
 import { isThemeSlug, type ThemeFilters } from '../themes/slugs';
-import { isSeedRole } from '../seedRoles';
-import { MAX_SEEDS, MIN_SEEDS } from '../seedLimits';
+import { isSeedRole, relatedSourceArtists } from '../seedRoles';
+import { MAX_SEEDS, MIN_ARTIST_SEEDS, MIN_SEEDS } from '../seedLimits';
 import type { SeedInput } from './shared';
 import { NO_SEEDS_OR_THEMES_ERROR } from '../userFacingErrors';
 
@@ -74,6 +74,10 @@ export function validateGenerationRequest(
 	}
 	if (!isRecord(options)) return fail('options must be an object.');
 
+	const uniqueSeeds = Array.from(
+		new Map(seeds.map((seed) => [seed.id, seed])).values(),
+	);
+
 	const themeFilters = parseThemeFilters(options.themeFilters);
 	if (!themeFilters.ok) return themeFilters;
 
@@ -85,23 +89,36 @@ export function validateGenerationRequest(
 		artist = { id: artistId, name: artistName };
 	}
 
-	const themesOnly = artist !== null && seeds.length === 0;
+	const themesOnly = artist !== null && uniqueSeeds.length === 0;
 
 	if (themesOnly && !hasActiveThemeFilter(themeFilters.value)) {
 		return fail(NO_SEEDS_OR_THEMES_ERROR);
 	}
-	if (!themesOnly && (seeds.length < MIN_SEEDS || seeds.length > MAX_SEEDS)) {
+	if (
+		!themesOnly &&
+		(uniqueSeeds.length < MIN_SEEDS || uniqueSeeds.length > MAX_SEEDS)
+	) {
 		return fail(
 			artist
 				? NO_SEEDS_OR_THEMES_ERROR
 				: `Pick ${MIN_SEEDS} to ${MAX_SEEDS} seed songs.`,
 		);
 	}
+	if (artist === null) {
+		const artistSeedCount = uniqueSeeds.filter(
+			(seed) => relatedSourceArtists(seed).length > 0,
+		).length;
+		if (artistSeedCount < MIN_ARTIST_SEEDS) {
+			return fail(
+				`At least ${MIN_ARTIST_SEEDS} seed songs must include artists to find related music.`,
+			);
+		}
+	}
 
 	return {
 		ok: true,
 		value: {
-			seeds,
+			seeds: uniqueSeeds,
 			options: {
 				...options,
 				themeFilters: themeFilters.value,

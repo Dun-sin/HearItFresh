@@ -10,6 +10,7 @@ import {
 	getPlaylistOwnerId,
 } from '../../spotify';
 import type SpotifyWebApi from 'spotify-web-api-node';
+import type { YearRange } from '../../releaseYear/range';
 import spotifyApi, { ensureCatalogAuth } from '../../spotifyApi';
 import { getDummyApi } from '../../spotify-dummy-auth';
 import { spotifyErrors } from '../../retry';
@@ -189,9 +190,10 @@ async function getArtistDiscographyTracks(
 	artistId: string,
 	signal?: AbortSignal,
 	_ctx?: ProviderAuthCtx,
+	yearRange?: YearRange,
 ): Promise<ProviderTrack[]> {
 	await ensureAuth();
-	const tracks = await spotifyGetArtistDiscography(artistId, signal);
+	const tracks = await spotifyGetArtistDiscography(artistId, signal, yearRange);
 	return tracks.map((t) => ({
 		provider: 'spotify',
 		externalId: t.id,

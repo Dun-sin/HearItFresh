@@ -1,23 +1,13 @@
 import axios from 'axios';
 import { Song } from '../generated/prisma';
 import { LRCLibResult, SpotifyTrack } from '../types';
-import { addEmbeddingToSong, addSong, setSongThemes, updateSong } from './db';
+import { addSong, updateSong } from './db';
 import { getEmbedding } from './processSong';
+import { EMBEDDING_VERSION, prepareLyricsForEmbedding } from './embedding/prepare';
 import { classifySongThemes } from './themes/classify';
 import { deriveThemes, DERIVE_VERSION } from './themes/derive';
 import { QUESTION_VERSIONS } from './themes/questions';
 import { cleanMusicMetadata, isLRCLibResult } from './utils';
-
-function cleanLyrics(raw: string): string | null {
-	if (!raw) return null;
-
-	const cleanedLyrics = raw
-		.replace(/\[.*?\]/g, '')
-		.replace(/\n{3,}/g, '\n\n')
-		.trim();
-
-	return cleanedLyrics;
-}
 
 function filterBestPlainTrack(
 	results: LRCLibResult[] | null,
@@ -118,10 +108,51 @@ async function getLyricsOvh(
 			return null;
 		}
 
-		return cleanLyrics((data as { lyrics: string }).lyrics);
+		return (data as { lyrics: string }).lyrics.trim() || null;
 	} catch (err: any) {
 		if (signal?.aborted) throw new Error('Aborted');
 		return null;
+	}
+}
+
+async function fetchLyricsFastest(
+	artist: string,
+	track: string,
+	signal?: AbortSignal,
+): Promise<string | null> {
+	if (signal?.aborted) throw new Error('Aborted');
+
+	const controller = new AbortController();
+	const onOuterAbort = () => controller.abort();
+	signal?.addEventListener('abort', onOuterAbort, { once: true });
+
+	const toValidLyrics = (lyrics: string | null): string => {
+		if (!lyrics || !prepareLyricsForEmbedding(lyrics)) {
+			throw new Error('No usable lyrics');
+		}
+		return lyrics;
+	};
+
+	const fromLrcLib = async () => {
+		const results = await getLyrics(artist, track, controller.signal);
+		const bestTrack = filterBestPlainTrack(results, artist, track);
+		return toValidLyrics(bestTrack?.plainLyrics?.trim() || null);
+	};
+
+	const fromLyricsOvh = async () => {
+		const lyrics = await getLyricsOvh(artist, track, controller.signal);
+		return toValidLyrics(lyrics);
+	};
+
+	try {
+		const lyrics = await Promise.any([fromLrcLib(), fromLyricsOvh()]);
+		controller.abort();
+		return lyrics;
+	} catch {
+		if (signal?.aborted) throw new Error('Aborted');
+		return null;
+	} finally {
+		signal?.removeEventListener('abort', onOuterAbort);
 	}
 }
 
@@ -131,25 +162,11 @@ export async function embedSong(
 	signal?: AbortSignal,
 	classifyThemes = true,
 ): Promise<(Song & { embeddingData?: number[] | null }) | null> {
-	const results = await getLyrics(
+	const lyrics = await fetchLyricsFastest(
 		spotifyTrack.artist,
 		spotifyTrack.title,
 		signal,
 	);
-	const bestTrack = filterBestPlainTrack(
-		results,
-		spotifyTrack.artist,
-		spotifyTrack.title,
-	);
-
-	let lyrics = cleanLyrics(bestTrack?.plainLyrics?.trim() ?? '');
-	if (!lyrics) {
-		lyrics = await getLyricsOvh(
-			spotifyTrack.artist,
-			spotifyTrack.title,
-			signal,
-		);
-	}
 	if (!lyrics) return null;
 
 	if (signal?.aborted) throw new Error('Aborted');
@@ -164,26 +181,33 @@ export async function embedSong(
 			: null,
 	]);
 	if (signal?.aborted) throw new Error('Aborted');
-
-	let song;
-
-	if (existing) {
-		song = await updateSong(existing.id, lyrics);
-	} else {
-		song = await addSong(spotifyTrack, lyrics, undefined, spotifyTrack.provider ?? 'spotify');
-	}
-	await addEmbeddingToSong(song.id, embeddingData);
+	if (!embeddingData) return null;
 
 	const themes = deriveThemes(answers);
-	if (answers) {
-		await setSongThemes(
-			song.id,
-			themes,
-			answers,
-			QUESTION_VERSIONS,
-			DERIVE_VERSION,
-		);
-	}
+	const themesInput = answers
+		? {
+				themes,
+				raw: answers,
+				questionVersions: QUESTION_VERSIONS,
+				deriveVersion: DERIVE_VERSION,
+			}
+		: undefined;
+
+	const embeddingInput = {
+		embedding: embeddingData,
+		version: EMBEDDING_VERSION,
+	};
+
+	const song = existing
+		? await updateSong(existing.id, lyrics, themesInput, embeddingInput)
+		: await addSong(
+				spotifyTrack,
+				lyrics,
+				undefined,
+				spotifyTrack.provider ?? 'spotify',
+				themesInput,
+				embeddingInput,
+			);
 
 	return { ...song, themes, embeddingData };
 }

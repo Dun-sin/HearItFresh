@@ -27,33 +27,77 @@ import {
 import type { DbMatch } from './dbMatches';
 import type { PlaylistHistory } from './history';
 import { hasPaceMix } from '../pace/mix';
+import { hasYearRange } from '../releaseYear/range';
 import { hasActiveThemeFilter } from '../themes/filter';
 import { relatedSourceArtists } from '../seedRoles';
 import { getSpotifyStats } from '../spotify';
 import type { PaceBudget } from '../pace/reccobeats';
+import type { AudioEmbeddingPair } from '../audio/embed';
+import type { AudioBudget } from '../audio/persist';
+import { hasSoundMix } from '../audio/similarity';
 
-const PACED_FETCH = { maxArtists: 160, albumsPerArtist: 2 };
-const THEMED_FETCH = { maxArtists: 130, albumsPerArtist: 2 };
+type FetchLimits = { maxArtists: number; albumsPerArtist?: number };
+
+const DEFAULT_MAX_ARTISTS = 80;
+const PACED_MAX_ARTISTS = 160;
+const THEMED_MAX_ARTISTS = 150;
+const MAX_FETCH_ARTISTS = 200;
+
+function resolveFetchLimits(
+	options?: GenerationOptions,
+): FetchLimits | undefined {
+	const paced = hasPaceMix(options?.paceMix);
+	const themed = hasActiveThemeFilter(options?.themeFilters);
+	const strictCount =
+		Number(Boolean(options?.isDifferentSound)) +
+		Number(hasYearRange(options?.yearRange)) +
+		Number(Boolean(options?.isNotPopular));
+
+	if (!paced && !themed && strictCount === 0) return undefined;
+
+	let maxArtists = paced
+		? PACED_MAX_ARTISTS
+		: themed
+			? THEMED_MAX_ARTISTS
+			: DEFAULT_MAX_ARTISTS;
+
+	if (paced && themed) maxArtists += 30;
+	maxArtists += strictCount * 30;
+	maxArtists = Math.min(maxArtists, MAX_FETCH_ARTISTS);
+
+	const albumsPerArtist =
+		paced && !themed && strictCount === 0
+			? 2
+			: hasYearRange(options?.yearRange) && !paced
+				? 4
+				: 3;
+
+	return { maxArtists, albumsPerArtist };
+}
 
 export async function expandWithRelatedArtists({
 	seeds,
 	options,
 	seedEmbeddings,
+	seedAudioEmbeddings = [],
 	existing,
 	history,
 	provider,
 	authCtx,
 	paceBudget,
+	audioBudget,
 	signal,
 }: {
 	seeds: SeedInput[];
 	options: GenerationOptions;
 	seedEmbeddings: number[][];
+	seedAudioEmbeddings?: AudioEmbeddingPair[];
 	existing: DbMatch[];
 	history: PlaylistHistory;
 	provider: ProviderName;
 	authCtx: ProviderAuthCtx;
 	paceBudget: PaceBudget;
+	audioBudget?: AudioBudget;
 	signal?: AbortSignal;
 }): Promise<ResolvedRefs> {
 	const throwIfAborted = createAbortGuard(signal);
@@ -78,14 +122,16 @@ export async function expandWithRelatedArtists({
 
 	const paced = hasPaceMix(options?.paceMix);
 	const attempts = paced ? 1 : 2;
-	const fetchLimits = paced
-		? PACED_FETCH
-		: hasActiveThemeFilter(options?.themeFilters)
-			? THEMED_FETCH
-			: undefined;
+	const fetchLimits = resolveFetchLimits(options);
 
 	for (let attempt = 0; attempt < attempts; attempt++) {
-		if (fillableCount(accumulatedRefs, options?.paceMix) >= PLAYLIST_SIZE)
+		if (
+			fillableCount(
+				accumulatedRefs,
+				options?.paceMix,
+				options?.isDifferentSound,
+			) >= PLAYLIST_SIZE
+		)
 			break;
 		throwIfAborted();
 
@@ -155,6 +201,11 @@ export async function expandWithRelatedArtists({
 					themeFilters: options?.themeFilters,
 					yearRange: options?.yearRange,
 					paceBudget,
+					seedAudioEmbeddings,
+					audioBudget,
+					ignoreGenre: options?.ignoreGenre,
+					enforceAudioCutoff:
+						!options?.isDifferentSound && !hasSoundMix(options?.soundMix),
 				},
 			);
 			throwIfAborted();
@@ -163,6 +214,7 @@ export async function expandWithRelatedArtists({
 				scoredTracks,
 				accumulatedRefs,
 				options?.paceMix,
+				options?.isDifferentSound,
 			);
 
 			const { refs: newRefs, quotaExhausted } =

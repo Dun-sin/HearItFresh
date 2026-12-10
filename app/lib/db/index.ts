@@ -1,8 +1,9 @@
 'use server';
 
+import { randomUUID } from 'crypto';
 import { SpotifyTrack, HistoryKind } from '@/app/types';
 import type { ProviderName } from '../providers/types';
-import { getCentroid, compareGeneratedPlaylists } from '../utils';
+import { compareGeneratedPlaylists, interleaveBySeed } from '../utils';
 import prisma from '../prisma';
 import { Song } from '../../generated/prisma';
 import { getProvider, isProviderName } from '../providers';
@@ -142,7 +143,11 @@ export async function removeUserHistory(
 ): Promise<string> {
 	try {
 		const updatedHistory = (await getStoredHistory(userId))
-			.filter((entry: HistoryEntry) => entry.text !== artistToRemove)
+			.filter(
+				(entry: HistoryEntry) =>
+					entry.text !== artistToRemove &&
+					entry.sourcePlaylist?.id !== artistToRemove,
+			)
 			.map(toStoredEntry);
 
 		await prisma.user.update({
@@ -313,12 +318,24 @@ export async function getUserHistory(
 export async function getSong(
 	externalId: string,
 	provider: ProviderName = 'spotify',
-): Promise<(Song & { embedding: string | number[] | null }) | null> {
+): Promise<
+	(Song & {
+		embedding: string | number[] | null;
+		clapEmbedding: string | number[] | null;
+		mertEmbedding: string | number[] | null;
+	}) | null
+> {
 	const col = idColumn(provider);
 	const row = await prisma.$queryRawUnsafe<
-		Array<Song & { embedding: string | number[] | null }>
+		Array<
+			Song & {
+				embedding: string | number[] | null;
+				clapEmbedding: string | number[] | null;
+				mertEmbedding: string | number[] | null;
+			}
+		>
 	>(
-		`SELECT id, title, artist, album, lyrics, summary, embedding::text AS embedding, "isComplete", "createdAt", "spotifyId", "youtubeId", themes, "themesRaw", "themesQuestionVersions", "themesDeriveVersion", "audioFeatures", "releaseYear"
+		`SELECT id, title, artist, album, lyrics, summary, embedding::text AS embedding, "embeddingVersion", "isComplete", "createdAt", "spotifyId", "youtubeId", themes, "themesRaw", "themesQuestionVersions", "themesDeriveVersion", "audioFeatures", isrc, "clapEmbedding"::text AS "clapEmbedding", "mertEmbedding"::text AS "mertEmbedding", "audioIntensity", "audioEmbeddingVersion", "releaseYear"
      FROM "Song"
      WHERE "${col}" = $1
      LIMIT 1`,
@@ -327,23 +344,57 @@ export async function getSong(
 	return row[0] ?? null;
 }
 
+export type SongThemesInput = {
+	themes: string[];
+	raw: unknown;
+	questionVersions: Record<string, string>;
+	deriveVersion: number;
+};
+
+export type SongEmbeddingInput = {
+	embedding: number[];
+	version: number;
+};
+
+const SONG_RETURNING_COLUMNS =
+	'id, title, artist, album, lyrics, summary, "embeddingVersion", "isComplete", "createdAt", "spotifyId", "youtubeId", themes, "themesRaw", "themesQuestionVersions", "themesDeriveVersion", "audioFeatures", isrc, "audioIntensity", "audioEmbeddingVersion", "releaseYear"';
+
 export async function addSong(
 	songInput: SpotifyTrack,
 	lyrics: string,
 	summary?: string | null,
 	provider: ProviderName = 'spotify',
-) {
+	themesInput?: SongThemesInput,
+	embeddingInput?: SongEmbeddingInput,
+): Promise<Song> {
 	const col = idColumn(provider);
-	const data: any = {
-		title: songInput.title,
-		artist: songInput.artist,
-		album: songInput.album,
+	const [song] = await prisma.$queryRawUnsafe<Song[]>(
+		`INSERT INTO "Song" (
+			id, title, artist, album, lyrics, summary, "isComplete", "${col}",
+			themes, "themesRaw", "themesQuestionVersions", "themesDeriveVersion",
+			embedding, "embeddingVersion"
+		)
+		VALUES (
+			$1, $2, $3, $4, $5, $6, true, $7,
+			$8::text[], $9::jsonb, $10::jsonb, $11,
+			$12::vector, $13
+		)
+		RETURNING ${SONG_RETURNING_COLUMNS}`,
+		randomUUID(),
+		songInput.title,
+		songInput.artist,
+		songInput.album ?? null,
 		lyrics,
-		summary,
-		isComplete: true,
-	};
-	data[col] = songInput.id;
-	return await prisma.song.create({ data });
+		summary ?? null,
+		songInput.id,
+		themesInput?.themes ?? [],
+		themesInput ? JSON.stringify(themesInput.raw) : null,
+		themesInput ? JSON.stringify(themesInput.questionVersions) : null,
+		themesInput?.deriveVersion ?? null,
+		embeddingInput ? `[${embeddingInput.embedding.join(',')}]` : null,
+		embeddingInput?.version ?? null,
+	);
+	return song;
 }
 
 export async function getCachedYoutubeIds(
@@ -400,14 +451,37 @@ export async function cacheYoutubeIdForSpotifyId(
 	}
 }
 
-export async function updateSong(songId: string, lyrics: string) {
-	const updated = await prisma.song.update({
-		where: { id: songId },
-		data: {
-			lyrics,
-			isComplete: true,
-		},
-	});
+export async function updateSong(
+	songId: string,
+	lyrics: string,
+	themesInput?: SongThemesInput,
+	embeddingInput?: SongEmbeddingInput,
+): Promise<Song> {
+	const sets = ['lyrics = $2', '"isComplete" = true'];
+	const params: unknown[] = [songId, lyrics];
+
+	if (themesInput) {
+		sets.push(
+			`themes = $${params.push(themesInput.themes)}::text[]`,
+			`"themesRaw" = $${params.push(JSON.stringify(themesInput.raw))}::jsonb`,
+			`"themesQuestionVersions" = $${params.push(JSON.stringify(themesInput.questionVersions))}::jsonb`,
+			`"themesDeriveVersion" = $${params.push(themesInput.deriveVersion)}`,
+		);
+	}
+
+	if (embeddingInput) {
+		sets.push(
+			`embedding = $${params.push(`[${embeddingInput.embedding.join(',')}]`)}::vector`,
+			`"embeddingVersion" = $${params.push(embeddingInput.version)}`,
+		);
+	}
+
+	const [updated] = await prisma.$queryRawUnsafe<Song[]>(
+		`UPDATE "Song" SET ${sets.join(', ')}
+		WHERE id = $1
+		RETURNING ${SONG_RETURNING_COLUMNS}`,
+		...params,
+	);
 	return updated;
 }
 
@@ -453,14 +527,58 @@ export async function setAudioFeatures(
 	);
 }
 
-export async function addEmbeddingToSong(songId: string, embedding: number[]) {
-	return await prisma.$queryRawUnsafe(
-		`UPDATE "Song" SET embedding = $1::vector WHERE id = $2 RETURNING id`,
-		embedding,
-		songId,
+export async function setSongAudioEmbeddings(
+	entries: {
+		songId: string;
+		clap: number[] | null;
+		mert: number[] | null;
+		intensity?: { p90_db: number; harshness: number; flux: number } | null;
+		version: number;
+		isrc?: string | null;
+	}[],
+) {
+	if (entries.length === 0) return;
+
+	await prisma.$transaction(
+		entries.map(({ songId, clap, mert, intensity, version, isrc }) =>
+			prisma.$executeRawUnsafe(
+				`UPDATE "Song"
+         SET "clapEmbedding" = COALESCE($1::vector, "clapEmbedding"),
+             "mertEmbedding" = COALESCE($2::vector, "mertEmbedding"),
+             "audioIntensity" = COALESCE($3::jsonb, "audioIntensity"),
+             "audioEmbeddingVersion" = $4,
+             isrc = COALESCE($5, isrc)
+         WHERE id = $6`,
+				clap ? `[${clap.join(',')}]` : null,
+				mert ? `[${mert.join(',')}]` : null,
+				intensity ? JSON.stringify(intensity) : null,
+				version,
+				isrc ?? null,
+				songId,
+			),
+		),
 	);
 }
 
+export async function addEmbeddingToSong(
+	songId: string,
+	embedding: number[],
+	version: number,
+) {
+	return await prisma.$queryRawUnsafe(
+		`UPDATE "Song" SET embedding = $1::vector, "embeddingVersion" = $3 WHERE id = $2 RETURNING id`,
+		embedding,
+		songId,
+		version,
+	);
+}
+
+export async function clearSongEmbedding(songId: string) {
+	return await prisma.$executeRawUnsafe(
+		`UPDATE "Song" SET embedding = NULL, "embeddingVersion" = NULL WHERE id = $1`,
+		songId,
+	);
+}
 export async function findSimilarSongs(
 	seedEmbeddings: number[][],
 	excludeIds: string[],
@@ -470,34 +588,60 @@ export async function findSimilarSongs(
 	if (seedEmbeddings.length === 0) return [];
 
 	const col = idColumn(provider);
-	const centroid = getCentroid(seedEmbeddings);
+	const perSeedLimit = Math.ceil(limit / seedEmbeddings.length) * 2;
 
-	// 1. Build the safe exclusion list
 	const safeExcludes = excludeIds.filter((id) => isSafeExternalId(id));
 	const excludeClause =
 		safeExcludes.length > 0
-			? `AND "${col}" NOT IN (${safeExcludes.map((id) => `'${id}'`).join(',')})`
+			? `AND s."${col}" NOT IN (${safeExcludes.map((id) => `'${id}'`).join(',')})`
 			: '';
 
-	// 2. Use Parameterized Query ($1) instead of string injection
-	return await prisma.$queryRawUnsafe(
+	// one pass ranking every seed beats a LATERAL scan per seed by ~10x
+	const rows = await prisma.$queryRawUnsafe<any[]>(
 		`
-    SELECT id, title, artist, album, lyrics, "${col}" AS "externalId",
-           "spotifyId", themes, "themesRaw", "themesQuestionVersions",
-           "themesDeriveVersion", "audioFeatures", "releaseYear",
-           embedding::text AS embedding,
-           embedding <=> $1::vector AS distance
-    FROM "Song"
-    WHERE embedding IS NOT NULL
-      AND lyrics IS NOT NULL AND btrim(lyrics) <> ''
-      AND "${col}" IS NOT NULL
-      ${excludeClause}
-    ORDER BY distance ASC
-    LIMIT $2
+    WITH seed AS MATERIALIZED (
+      SELECT ord::int AS ord, vec::vector AS v
+      FROM unnest($1::text[]) WITH ORDINALITY AS t(vec, ord)
+    ),
+    scored AS (
+      SELECT seed.ord, s.id, s.embedding <=> seed.v AS distance
+      FROM "Song" s CROSS JOIN seed
+      WHERE s.embedding IS NOT NULL
+        AND s.lyrics IS NOT NULL AND btrim(s.lyrics) <> ''
+        AND s."${col}" IS NOT NULL
+        ${excludeClause}
+    ),
+    nearest AS MATERIALIZED (
+      SELECT ord, id, distance, rank
+      FROM (
+        SELECT ord, id, distance,
+               row_number() OVER (PARTITION BY ord ORDER BY distance) AS rank
+        FROM scored
+      ) ranked
+      WHERE rank <= $2
+    )
+    SELECT nearest.ord AS "seedIndex", nearest.distance,
+           s.id, s.title, s.artist, s.album, s.lyrics, s."${col}" AS "externalId",
+           s."spotifyId", s.themes, s."themesRaw", s."themesQuestionVersions",
+           s."themesDeriveVersion", s."audioFeatures", s.isrc,
+           s."clapEmbedding"::text AS "clapEmbedding",
+           s."mertEmbedding"::text AS "mertEmbedding",
+           s."audioIntensity",
+           s."audioEmbeddingVersion", s."releaseYear",
+           s.embedding::text AS embedding, s."embeddingVersion"
+    FROM nearest JOIN "Song" s ON s.id = nearest.id
+    ORDER BY nearest.ord, nearest.rank
   `,
-		centroid, // Pass the raw number[] array as $1
-		limit, // Pass the limit as $2
+		seedEmbeddings.map((embedding) => `[${embedding.join(',')}]`),
+		perSeedLimit,
 	);
+
+	const bySeed: any[][] = seedEmbeddings.map(() => []);
+	for (const { seedIndex, ...song } of rows) {
+		bySeed[seedIndex - 1]?.push(song);
+	}
+
+	return interleaveBySeed(bySeed, limit, (song) => song.id);
 }
 
 export async function getSongEmbeddings(

@@ -55,7 +55,8 @@ import {
 	artistModeStatus,
 	canGenerateArtistPlaylist,
 } from '@/app/lib/artistMode';
-import { MAX_SEEDS, MIN_SEEDS } from '@/app/lib/seedLimits';
+import { MAX_SEEDS, MIN_ARTIST_SEEDS, MIN_SEEDS } from '@/app/lib/seedLimits';
+import { relatedSourceArtists } from '@/app/lib/seedRoles';
 import { parseArtistSummary } from '@/app/lib/artistSummary';
 
 const providerOfLink = (link: string): ProviderName =>
@@ -99,10 +100,13 @@ const SubmitButton = () => {
 	const {
 		isNotPopularArtists,
 		isDifferentTypesOfArtists,
+		isDifferentSound,
+		ignoreGenre,
 		selectedArtist,
 		setSelectedArtist,
 		themeFilters,
 		paceMix,
+		soundMix,
 		yearRange,
 	} = useOptions();
 
@@ -113,6 +117,21 @@ const SubmitButton = () => {
 		seedRoles,
 		clearSeeds,
 	} = useSeedSongs();
+
+	const selectedUniqueSongs = Array.from(
+		new Map(
+			extractedSongs
+				.filter((s) => seedRoles.has(s.id))
+				.map((s) => [s.id, s] as const),
+		).values(),
+	);
+	const artistSeedCount = selectedUniqueSongs.filter(
+		(s) =>
+			relatedSourceArtists({ artist: s.artist, role: seedRoles.get(s.id) })
+				.length > 0,
+	).length;
+	const hasEnoughArtistSeeds =
+		Boolean(selectedArtist) || artistSeedCount >= MIN_ARTIST_SEEDS;
 
 	const artistStatus = selectedArtist
 		? artistModeStatus({
@@ -497,6 +516,12 @@ const SubmitButton = () => {
 			);
 			return;
 		}
+		if (!hasEnoughArtistSeeds) {
+			toast.error(
+				`At least ${MIN_ARTIST_SEEDS} seed songs must include artists to find related music.`,
+			);
+			return;
+		}
 
 		// Abort any stale dev-mode controller, then reset state for a fresh run
 		if (abortControllerRef.current) {
@@ -527,12 +552,10 @@ const SubmitButton = () => {
 		setGenerationArtistName(selectedArtist?.name ?? null);
 
 		try {
-			const selectedSongsData = extractedSongs
-				.filter((s) => seedRoles.has(s.id))
-				.map((s) => ({
-					...s,
-					role: selectedArtist ? undefined : seedRoles.get(s.id),
-				}));
+			const selectedSongsData = selectedUniqueSongs.map((s) => ({
+				...s,
+				role: selectedArtist ? undefined : seedRoles.get(s.id),
+			}));
 
 			if (process.env.NODE_ENV === 'production') {
 				// Inngest path
@@ -549,8 +572,11 @@ const SubmitButton = () => {
 					options: {
 						isNotPopular: isNotPopularArtists,
 						isDifferent: isDifferentTypesOfArtists,
+						isDifferentSound: isDifferentSound || undefined,
+						ignoreGenre: ignoreGenre || undefined,
 						themeFilters,
 						paceMix: paceMix ?? undefined,
+						soundMix: isDifferentSound ? undefined : (soundMix ?? undefined),
 						yearRange: hasYearRange(yearRange) ? yearRange : undefined,
 					},
 					artistId: selectedArtist?.id,
@@ -609,8 +635,11 @@ const SubmitButton = () => {
 						options: {
 							isNotPopular: isNotPopularArtists,
 							isDifferent: isDifferentTypesOfArtists,
+							isDifferentSound: isDifferentSound || undefined,
+							ignoreGenre: ignoreGenre || undefined,
 							themeFilters,
 							paceMix: paceMix ?? undefined,
+							soundMix: isDifferentSound ? undefined : (soundMix ?? undefined),
 							yearRange: hasYearRange(yearRange) ? yearRange : undefined,
 						},
 						artistId: selectedArtist?.id,
@@ -1144,11 +1173,12 @@ const SubmitButton = () => {
 	};
 
 	// when a playlist has been uploaded and fewer than 5 songs
-	// are selected (0-4), the button should be disabled and greyed out.
-	// 5+ seeds reverts to the normal green generate button.
+	// are selected (0-4), or fewer than 4 seeds include artists,
+	// the button should be disabled and greyed out.
 	const isBlocked = artistStatus
 		? !canGenerateArtistPlaylist(artistStatus)
-		: extractedSongs.length > 0 && selectedSeedIds.size < MIN_SEEDS;
+		: extractedSongs.length > 0 &&
+			(selectedSeedIds.size < MIN_SEEDS || !hasEnoughArtistSeeds);
 
 	const btnClass = isBlocked ? 'bg-gray-400 text-lightest' : undefined;
 
@@ -1173,7 +1203,9 @@ const SubmitButton = () => {
 				errorMessage={errorMessage}
 				canRetry={
 					themesOnly ||
-					(extractedSongs.length > 0 && selectedSeedIds.size >= MIN_SEEDS)
+					(extractedSongs.length > 0 &&
+						selectedSeedIds.size >= MIN_SEEDS &&
+						hasEnoughArtistSeeds)
 				}
 				btnClass={btnClass}
 				disabled={isBlocked}

@@ -1,56 +1,241 @@
 'use client';
 
 import React, { useState } from 'react';
+import { Icon } from '@iconify/react';
 import { useOptions } from '@/app/context/optionsContext';
 import { useGeneralState } from '@/app/context/generalStateContext';
 import ArtistSearchInput from './ArtistSearchInput';
-import AdvancedFilters from './AdvancedFilters';
 import YearFilter from './YearFilter';
+import { openSettingsModal } from './Header';
+
+const TogglePill = ({ checked }: { checked: boolean }) => (
+	<span
+		aria-hidden='true'
+		className={`relative h-5 w-9 shrink-0 rounded-full transition-colors duration-150 peer-focus-visible:ring-2 peer-focus-visible:ring-brand/60 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface ${
+			checked ? 'bg-brand' : 'bg-ink-faint/40'
+		}`}>
+		<span
+			className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 ease-ease-out-expo ${
+				checked ? 'translate-x-4' : 'translate-x-0'
+			}`}
+		/>
+	</span>
+);
 
 const Options = () => {
-	const { setIsNotPopularArtists, selectedArtist, setSelectedArtist } =
-		useOptions();
+	const {
+		isNotPopularArtists,
+		setIsNotPopularArtists,
+		selectedArtist,
+		setSelectedArtist,
+		isDifferentSound,
+		setIsDifferentSound,
+		soundMix,
+		yearRange,
+		themeFilters,
+		paceMix,
+		ignoreGenre,
+	} = useOptions();
 	const { provider } = useGeneralState();
+	const [open, setOpen] = useState(false);
 	const [searchOpen, setSearchOpen] = useState(false);
 
 	const artistModeDisabled = provider === 'youtube';
+	const differentSoundDisabled = soundMix !== null;
+	const artistToggleActive = Boolean(selectedArtist) || searchOpen;
+
+	const activeOptionLabels = [
+		isNotPopularArtists ? 'Less popular' : null,
+		isDifferentSound ? 'Different sound' : null,
+		selectedArtist ? selectedArtist.name : null,
+		yearRange.from != null || yearRange.to != null
+			? `${yearRange.from ?? '…'}–${yearRange.to ?? '…'}`
+			: null,
+	].filter(Boolean) as string[];
+
+	const savedSettingsCount =
+		Object.keys(themeFilters).length +
+		(paceMix ? 1 : 0) +
+		(soundMix ? 1 : 0) +
+		(ignoreGenre ? 1 : 0);
 
 	return (
-		<div className={`flex flex-col gap-2`}>
-			<h3 className={`text-fmd md:text-fsm text-gray`}>Options</h3>
-
-			<div className='flex gap-4 items-center flex-wrap'>
-				<div className={`flex items-center pl-4`}>
-					<label
-						htmlFor='nonPopular'
-						className='cursor-pointer select-none text-sm flex items-center gap-2'>
-						<input
-							type='checkbox'
-							name='nonPopular'
-							onChange={(e) => setIsNotPopularArtists(e.target.checked)}
-							className='form-checkbox w-4 h-4 text-brand rounded'
-						/>
-
-						<span>Get non-popular artists</span>
-					</label>
-				</div>
-				{selectedArtist ? (
-					<div className='flex items-center pl-4'>
-						<div className='flex items-center gap-2 rounded-full border border-gray border-opacity-50 bg-lightest pl-1.5 pr-1 py-1 shadow-sm'>
-							{selectedArtist.image ? (
-								<img
-									src={selectedArtist.image}
-									alt={selectedArtist.name}
-									className='w-6 h-6 rounded-full object-cover shrink-0'
-								/>
-							) : (
-								<span className='w-6 h-6 rounded-full bg-gray bg-opacity-30 shrink-0 flex items-center justify-center text-fxs text-gray'>
-									{selectedArtist.name.charAt(0).toUpperCase()}
+		/* Collapsible Options card: outer 32px, padding 12px -> direct children 20px */
+		<section className='rounded-[32px] bg-surface p-3 shadow-card dark:shadow-card-dark flex flex-col gap-3'>
+			<button
+				type='button'
+				aria-expanded={open}
+				onClick={() => setOpen((current) => !current)}
+				className='flex w-full items-center justify-between gap-3 rounded-[20px] px-3 py-2 text-left transition-colors duration-150 hover:bg-surface-subtle/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60'>
+				<div className='flex flex-wrap items-center gap-2 min-w-0'>
+					<span className='text-t-md font-semibold text-ink'>Options</span>
+					{activeOptionLabels.length > 0 ? (
+						<div className='flex flex-wrap items-center gap-1'>
+							{activeOptionLabels.map((label) => (
+								<span
+									key={label}
+									className='rounded-[8px] bg-brand/15 px-2 py-0.5 text-t-sm font-medium text-brand truncate max-w-[140px]'>
+									{label}
 								</span>
-							)}
-							<span className='font-semibold text-fsm truncate text-darkest max-w-[140px]'>
-								{selectedArtist.name}
-							</span>
+							))}
+						</div>
+					) : (
+						<span className='text-t-sm text-ink-muted truncate'>
+							Artist focus, popularity, and release year
+						</span>
+					)}
+				</div>
+
+				<svg
+					aria-hidden='true'
+					viewBox='0 0 24 24'
+					fill='none'
+					stroke='currentColor'
+					strokeWidth='2.25'
+					strokeLinecap='round'
+					strokeLinejoin='round'
+					className={`h-4 w-4 shrink-0 text-ink-muted transition-transform duration-200 ease-ease-out-expo ${
+						open ? 'rotate-180' : ''
+					}`}>
+					<path d='m6 9 6 6 6-6' />
+				</svg>
+			</button>
+
+			{open && (
+				<div className='animate-panel-enter flex flex-col gap-3'>
+					{/* Even 3-column grid: direct children of 32px card (p-3 = 12px) -> 20px radius */}
+					<div className='grid grid-cols-1 sm:grid-cols-3 gap-2'>
+						<label
+							htmlFor='nonPopular'
+							className={`flex items-start justify-between gap-3 rounded-[20px] p-3 cursor-pointer select-none transition-[background-color,box-shadow] duration-150 ease-ease-out-expo ${
+								isNotPopularArtists
+									? 'bg-brand/[0.12] ring-1 ring-inset ring-brand/50'
+									: 'bg-surface-subtle hover:bg-surface-elevated'
+							}`}>
+							<div className='flex flex-col gap-1 min-w-0'>
+								<span className='text-t-md font-medium text-ink leading-tight'>
+									Less popular artists
+								</span>
+								<span className='text-t-sm text-ink-muted leading-snug'>
+									Dig deeper into smaller catalogs
+								</span>
+							</div>
+
+							<input
+								id='nonPopular'
+								type='checkbox'
+								name='nonPopular'
+								checked={isNotPopularArtists}
+								onChange={(e) => setIsNotPopularArtists(e.target.checked)}
+								className='sr-only peer'
+							/>
+							<TogglePill checked={isNotPopularArtists} />
+						</label>
+
+						<label
+							htmlFor='differentSound'
+							title={
+								differentSoundDisabled
+									? 'Turn off the Sound split in Settings to use this option'
+									: 'Exclude songs that sound like your seeds'
+							}
+							className={`flex items-start justify-between gap-3 rounded-[20px] p-3 select-none transition-[background-color,box-shadow] duration-150 ease-ease-out-expo ${
+								differentSoundDisabled
+									? 'cursor-not-allowed opacity-50 bg-surface-subtle'
+									: isDifferentSound
+										? 'cursor-pointer bg-brand/[0.12] ring-1 ring-inset ring-brand/50'
+										: 'cursor-pointer bg-surface-subtle hover:bg-surface-elevated'
+							}`}>
+							<div className='flex flex-col gap-1 min-w-0'>
+								<span className='text-t-md font-medium text-ink leading-tight'>
+									Different sound
+								</span>
+								<span className='text-t-sm text-ink-muted leading-snug'>
+									{differentSoundDisabled
+										? 'Turn off Sound split in Settings'
+										: 'Skip tracks with similar audio'}
+								</span>
+							</div>
+
+							<input
+								id='differentSound'
+								type='checkbox'
+								name='differentSound'
+								checked={isDifferentSound}
+								disabled={differentSoundDisabled}
+								onChange={(e) => setIsDifferentSound(e.target.checked)}
+								className='sr-only peer'
+							/>
+							<TogglePill checked={isDifferentSound} />
+						</label>
+
+						<label
+							htmlFor='specificArtist'
+							className={`flex items-start justify-between gap-3 rounded-[20px] p-3 select-none transition-[background-color,box-shadow] duration-150 ease-ease-out-expo ${
+								artistModeDisabled
+									? 'cursor-not-allowed opacity-50 bg-surface-subtle'
+									: artistToggleActive
+										? 'cursor-pointer bg-brand/[0.12] ring-1 ring-inset ring-brand/50'
+										: 'cursor-pointer bg-surface-subtle hover:bg-surface-elevated'
+							}`}>
+							<div className='flex flex-col gap-1 min-w-0'>
+								<span className='text-t-md font-medium text-ink leading-tight'>
+									Specific artist
+								</span>
+								<span className='text-t-sm text-ink-muted leading-snug truncate'>
+									{artistModeDisabled
+										? 'Spotify playlists only'
+										: selectedArtist
+											? selectedArtist.name
+											: 'Pull tracks from one artist'}
+								</span>
+							</div>
+
+							<input
+								id='specificArtist'
+								type='checkbox'
+								name='specificArtist'
+								checked={artistToggleActive}
+								disabled={artistModeDisabled}
+								onChange={(e) => {
+									if (!e.target.checked) {
+										setSelectedArtist(null);
+										setSearchOpen(false);
+									} else {
+										setSearchOpen(true);
+									}
+								}}
+								className='sr-only peer'
+							/>
+							<TogglePill checked={artistToggleActive} />
+						</label>
+					</div>
+
+					{selectedArtist && !artistModeDisabled && (
+						/* Concentric banner: outer 20px (32 - 12), padding 8px -> avatar & close button 12px */
+						<div className='animate-panel-enter flex items-center justify-between gap-3 rounded-[20px] bg-brand/[0.12] p-2 ring-1 ring-inset ring-brand/40'>
+							<div className='flex items-center gap-3 min-w-0'>
+								{selectedArtist.image ? (
+									<img
+										src={selectedArtist.image}
+										alt={selectedArtist.name}
+										className='h-10 w-10 rounded-[12px] object-cover shrink-0 bg-surface'
+									/>
+								) : (
+									<span className='h-10 w-10 rounded-[12px] bg-brand/20 text-brand shrink-0 flex items-center justify-center text-t-sm font-semibold'>
+										{selectedArtist.name.charAt(0).toUpperCase()}
+									</span>
+								)}
+								<div className='flex flex-col min-w-0'>
+									<span className='text-t-sm text-brand leading-tight'>
+										Artist focus
+									</span>
+									<span className='text-t-md font-semibold text-ink truncate leading-tight'>
+										{selectedArtist.name}
+									</span>
+								</div>
+							</div>
+
 							<button
 								type='button'
 								aria-label='Remove selected artist'
@@ -58,59 +243,40 @@ const Options = () => {
 									setSelectedArtist(null);
 									setSearchOpen(false);
 								}}
-								className='flex h-5 w-5 items-center justify-center rounded-full text-dark transition-colors hover:bg-red-500 hover:text-lightest shrink-0'>
-								<svg
-									aria-hidden='true'
-									viewBox='0 0 24 24'
-									fill='none'
-									className='h-3 w-3'
-									stroke='currentColor'
-									strokeWidth='2.5'
-									strokeLinecap='round'
-									strokeLinejoin='round'>
-									<path d='M18 6 6 18M6 6l12 12' />
-								</svg>
+								className='flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-surface text-ink-muted transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-blocked hover:text-white active:scale-90'>
+								<Icon
+									icon='material-symbols:close-rounded'
+									className='h-4 w-4'
+								/>
 							</button>
 						</div>
-					</div>
-				) : (
-					<div className='flex items-center pl-4'>
-						<label
-							htmlFor='specificArtist'
-							className={`select-none text-sm flex items-center gap-2 ${artistModeDisabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
-							<input
-								type='checkbox'
-								name='specificArtist'
-								checked={searchOpen}
-								disabled={artistModeDisabled}
-								onChange={(e) => setSearchOpen(!!e.target.checked)}
-								className='form-checkbox w-4 h-4 text-brand rounded'
-							/>
-							<span>Find songs from a specific artist</span>
-						</label>
-						{artistModeDisabled && (
-							<span className='text-fxs text-gray dark:text-gray'>
-								Not available for YouTube Music yet
-							</span>
-						)}
-					</div>
-				)}
-			</div>
+					)}
 
-			{searchOpen && !selectedArtist && !artistModeDisabled && (
-				<div className='pl-4'>
-					<ArtistSearchInput />
+					{searchOpen && !selectedArtist && !artistModeDisabled && (
+						<div className='animate-panel-enter'>
+							<ArtistSearchInput />
+						</div>
+					)}
+
+					<YearFilter />
+
+					<div className='flex flex-wrap items-center justify-between gap-2 rounded-[20px] bg-surface-subtle p-2 pl-4'>
+						<span className='text-t-sm text-ink-muted'>
+							Themes, pace, and sound filters persist across sessions in
+							Settings
+							{savedSettingsCount > 0 ? ` (${savedSettingsCount} active)` : ''}.
+						</span>
+						<button
+							type='button'
+							onClick={() => openSettingsModal('themes')}
+							className='inline-flex h-8 shrink-0 items-center gap-1 rounded-[12px] bg-surface px-3 text-t-sm font-medium text-ink transition-[color,transform] duration-150 ease-ease-out-expo hover:text-brand active:scale-[0.97]'>
+							<Icon icon='ic:outline-settings' className='h-3.5 w-3.5' />
+							<span>Open settings</span>
+						</button>
+					</div>
 				</div>
 			)}
-
-			<div className='pl-4'>
-				<YearFilter />
-			</div>
-
-			<div className='pl-4'>
-				<AdvancedFilters />
-			</div>
-		</div>
+		</section>
 	);
 };
 

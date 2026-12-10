@@ -1,4 +1,4 @@
-import { Icon } from '@iconify/react/dist/iconify.js';
+import { Icon } from '@iconify/react';
 import Image from 'next/image';
 import { playlistSongDetails } from '@/app/types';
 import { usePlaylistView } from '@/app/context/PlaylistViewContext';
@@ -8,23 +8,44 @@ const TrackListItem = ({ item }: { item: playlistSongDetails }) => {
 	const { deleteTrack } = usePlaylistView();
 
 	return (
-		<li className='flex items-center justify-between sm:gap-4 gap-2'>
-			<section className='flex sm:gap-4 gap-2 w-[75%] min-w-[150px] sm:min-w-[350px] pr-2 hover:opacity-45'>
-				<div className='sm:min-h-10 sm:min-w-10 min-h-7 min-w-7 relative rounded-md overflow-hidden'>
-					<Image src={image as string} alt={name + ' track image'} fill />
+		/* Concentric row: outer 12px (20 - 8), uniform padding 4px -> artwork & remove button 8px */
+		<li className='flex items-center justify-between gap-3 rounded-[12px] bg-surface p-1 transition-colors duration-150 hover:bg-surface-elevated'>
+			<div className='flex items-center gap-3 min-w-0 flex-1'>
+				<div className='relative h-10 w-10 shrink-0 overflow-hidden rounded-[8px] bg-surface-subtle'>
+					{image ? (
+						<Image
+							src={image}
+							alt={`${name} cover`}
+							fill
+							sizes='40px'
+							className='object-cover'
+						/>
+					) : (
+						<div className='flex h-full w-full items-center justify-center text-ink-faint'>
+							<Icon
+								icon='material-symbols:music-note-rounded'
+								className='h-4 w-4'
+							/>
+						</div>
+					)}
 				</div>
-				<div className='w-full'>
-					<p className='text-fbase truncate'>{name}</p>
-					<p className='truncate text-fsm opacity-75 -mt-1'>
+				<div className='min-w-0 flex-1'>
+					<p className='text-t-md font-medium text-ink truncate leading-snug'>
+						{name}
+					</p>
+					<p className='text-t-sm text-ink-muted truncate leading-snug'>
 						{artist.join(', ')}
 					</p>
 				</div>
-			</section>
+			</div>
+
 			<button
-				className='flex items-center gap-1 hover:bg-red-500 transition-all bg-red-600 bg-opacity-65 text-lightest rounded px-2.5 py-1.5 sm:text-fbase text-fsm'
-				onClick={() => deleteTrack(id)}>
-				<Icon icon='mdi:delete' width='18' height='18' />
-				<span>Delete</span>
+				type='button'
+				aria-label={`Remove ${name}`}
+				onClick={() => deleteTrack(id)}
+				className='inline-flex h-8 shrink-0 items-center gap-1 rounded-[8px] bg-surface-subtle px-3 text-t-sm font-medium text-ink-muted transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-blocked/15 hover:text-blocked active:scale-[0.96]'>
+				<Icon icon='mdi:delete-outline' className='h-4 w-4' />
+				<span className='hidden sm:inline'>Remove</span>
 			</button>
 		</li>
 	);

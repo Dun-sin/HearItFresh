@@ -11,7 +11,7 @@ import React, {
 
 import { playlistSongDetails } from '@/app/types';
 import { nextSeedRole, type SeedRole } from '@/app/lib/seedRoles';
-import { MAX_SEEDS } from '@/app/lib/seedLimits';
+import { MAX_LYRICS_ONLY_SEEDS, MAX_SEEDS } from '@/app/lib/seedLimits';
 
 interface SeedSongsContextProps {
 	extractedSongs: playlistSongDetails[];
@@ -21,6 +21,7 @@ interface SeedSongsContextProps {
 	clickSeed: (id: string) => void;
 	removeSeed: (id: string) => void;
 	selectSeeds: (ids: string[], roles?: Record<string, SeedRole>) => void;
+	clearSelection: () => void;
 	clearSeeds: () => void;
 	selectAllSeeds: () => void;
 }
@@ -48,8 +49,21 @@ const SeedSongsProvider: React.FC<{ children: ReactNode }> = ({
 				const role = prev.get(id);
 				if (!role && prev.size >= MAX_SEEDS) return prev;
 
+				let nextRole: SeedRole = role
+					? nextSeedRole(role, artistCount)
+					: 'expand';
+				if (nextRole === 'skipAll') {
+					let lyricsOnlyCount = 0;
+					prev.forEach((r) => {
+						if (r === 'skipAll') lyricsOnlyCount++;
+					});
+					if (lyricsOnlyCount >= MAX_LYRICS_ONLY_SEEDS) {
+						nextRole = 'expand';
+					}
+				}
+
 				const next = new Map(prev);
-				next.set(id, role ? nextSeedRole(role, artistCount) : 'expand');
+				next.set(id, nextRole);
 				return next;
 			});
 		},
@@ -76,6 +90,10 @@ const SeedSongsProvider: React.FC<{ children: ReactNode }> = ({
 		[],
 	);
 
+	const clearSelection = useCallback(() => {
+		setSeedRoles(new Map());
+	}, []);
+
 	const clearSeeds = useCallback(() => {
 		setSeedRoles(new Map());
 		setExtractedSongs([]);
@@ -100,6 +118,7 @@ const SeedSongsProvider: React.FC<{ children: ReactNode }> = ({
 			clickSeed,
 			removeSeed,
 			selectSeeds,
+			clearSelection,
 			clearSeeds,
 			selectAllSeeds,
 		}),
@@ -110,6 +129,7 @@ const SeedSongsProvider: React.FC<{ children: ReactNode }> = ({
 			clickSeed,
 			removeSeed,
 			selectSeeds,
+			clearSelection,
 			clearSeeds,
 			selectAllSeeds,
 		],

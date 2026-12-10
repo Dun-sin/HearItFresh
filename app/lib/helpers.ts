@@ -8,7 +8,8 @@ import {
 	type AlbumLookupOptions,
 } from './spotify';
 import { hasYearRange } from './releaseYear/range';
-import { singleTrack, trackTypes } from '../types';
+import { hasActiveThemeFilter } from './themes/filter';
+import { GenerationOptions, singleTrack, trackTypes } from '../types';
 import type { GuestCredentials, ProviderName } from './providers/types';
 
 import axios from 'axios';
@@ -26,6 +27,28 @@ import { shuffle, sleep } from './utils';
  */
 export type AlbumLookupArtist = string | ResolvedSpotifyArtist;
 
+export {
+	YOUTUBE_QUOTA_EXHAUSTED_ERROR,
+	SPOTIFY_PUBLIC_PLAYLIST_ERROR,
+} from './userFacingErrors';
+
+const DEEZER_RELATED_LIMIT = 60;
+const DEEZER_RELATED_LIMIT_SPARSE = 80;
+const DEEZER_RELATED_LIMIT_MAX = 100;
+const SPARSE_ARTIST_POOL_THRESHOLD = 6;
+/**
+ * Conservative Deezer `nb_fan` pre-filter for the non-popular path.
+ * Deezer's user base is much smaller than Spotify's, so artists at or above
+ * this fan count are almost certainly well over the 500k Spotify follower
+ * threshold. Dropping them up front saves Spotify lookups while letting
+ * `resolveArtistsWithFollowers` enforce the exact Spotify cutoff on the rest.
+ */
+const DEEZER_OBVIOUSLY_POPULAR_FAN_THRESHOLD = 250_000;
+
+type DeezerRelatedArtist = {
+	name?: string;
+	nb_fan?: number;
+};
 // handle logic for if the link is correct
 export function isValidPlaylistLink(link: string) {
 	return link.trim().startsWith('https://open.spotify.com/playlist/');
@@ -191,13 +214,22 @@ export const getPlaylistTracks = async (
 	}
 };
 
-export const formatPlaylistTracks = (playlistTracks: any[]) =>
-	playlistTracks.map((item: any) => ({
-		id: item.externalId as string,
-		name: item.name as string,
-		artist: item.artistNames as string[],
-		image: item.imageUrl as string | undefined,
-	}));
+export const formatPlaylistTracks = (playlistTracks: any[]) => {
+	const seenIds = new Set<string>();
+	return playlistTracks
+		.filter((item: any) => {
+			const id = typeof item?.externalId === 'string' ? item.externalId.trim() : '';
+			if (!id || seenIds.has(id)) return false;
+			seenIds.add(id);
+			return true;
+		})
+		.map((item: any) => ({
+			id: item.externalId as string,
+			name: item.name as string,
+			artist: item.artistNames as string[],
+			image: item.imageUrl as string | undefined,
+		}));
+};
 
 const API_KEY = process.env.NEXT_PUBLIC_API_KEY;
 const genAI = new GoogleGenerativeAI(API_KEY as string);
@@ -296,7 +328,7 @@ export const getAllTracks = async (
 		console.log('getAllTracks called with empty albums list');
 		return [];
 	}
-	const tracks = await getTracks(albums);
+	const tracks = await getTracks(albums, signal);
 
 	if (signal?.aborted) throw new Error('Aborted');
 	if (!tracks || 'isError' in tracks) {
@@ -307,9 +339,13 @@ export const getAllTracks = async (
 		`getTracks returned total ${tracks.length} tracks across all albums`,
 	);
 
-	// arrange the tracks into sub arrays based on albums
+	// arrange the tracks into sub arrays based on album + artist
 	const subTracks = tracks.reduce((acc: trackTypes[], item) => {
-		const found = acc.find((arr) => arr[0].albumName === item.albumName);
+		const found = acc.find(
+			(arr) =>
+				arr[0].albumName === item.albumName &&
+				arr[0].artistName === item.artistName,
+		);
 		if (found) {
 			found.push(item);
 		} else {
@@ -413,7 +449,10 @@ export type RelatedArtistPool = RelatedArtistCandidate[][];
 
 export async function fetchRelatedArtistPool(
 	artistNames: string[],
-	options: { isNotPopular: boolean; isDifferent: boolean },
+	options: Pick<
+		GenerationOptions,
+		'isNotPopular' | 'isDifferent' | 'themeFilters' | 'isDifferentSound' | 'yearRange'
+	>,
 	signal?: AbortSignal,
 ): Promise<RelatedArtistPool> {
 	const relatedArtistsPerSeed: RelatedArtistPool = [];
@@ -422,7 +461,9 @@ export async function fetchRelatedArtistPool(
 		if (signal?.aborted) throw new Error('Aborted');
 		const results = await Promise.all(
 			artistNames.slice(i, i + 3).map(async (name) =>
-				shuffle(await getRelatedArtists(name, options, signal)),
+				shuffle(
+					await getRelatedArtists(name, options, signal, artistNames.length),
+				),
 			),
 		);
 		relatedArtistsPerSeed.push(...results);
@@ -464,21 +505,50 @@ export function pickRelatedArtists(
 
 export async function getRelatedArtists(
 	artistName: string,
-	options: { isNotPopular: boolean; isDifferent: boolean },
+	options: Pick<
+		GenerationOptions,
+		'isNotPopular' | 'isDifferent' | 'themeFilters' | 'isDifferentSound' | 'yearRange'
+	>,
 	signal?: AbortSignal,
+	sourceArtistCount?: number,
 ): Promise<RelatedArtistCandidate[]> {
 	try {
-		const url = `https://ws.audioscrobbler.com/2.0/?method=artist.getsimilar&artist=${encodeURIComponent(artistName)}&api_key=${process.env.LASTFM_API_KEY}&format=json&limit=80`;
+		const { data: search } = await axios.get(
+			`https://api.deezer.com/search/artist?q=${encodeURIComponent(artistName)}&limit=1`,
+			{ signal },
+		);
+		const deezerId = search?.data?.[0]?.id;
+		if (!deezerId) return [];
 
-		const { data } = await axios.get(url, { signal });
+		const limit =
+			options.isNotPopular || hasActiveThemeFilter(options.themeFilters)
+				? DEEZER_RELATED_LIMIT_MAX
+				: options.isDifferentSound ||
+					  hasYearRange(options.yearRange) ||
+					  (sourceArtistCount !== undefined &&
+							sourceArtistCount < SPARSE_ARTIST_POOL_THRESHOLD)
+					? DEEZER_RELATED_LIMIT_SPARSE
+					: DEEZER_RELATED_LIMIT;
 
-		if (!data.similarartists?.artist) return [];
+		const { data } = await axios.get(
+			`https://api.deezer.com/artist/${deezerId}/related?limit=${limit}`,
+			{ signal },
+		);
 
-		const similarArtists = data.similarartists.artist as { name: string }[];
+		if (!Array.isArray(data?.data)) return [];
+
+		const similarArtists = data.data as DeezerRelatedArtist[];
+
+		const preFiltered = options.isNotPopular
+			? similarArtists.filter(
+					(artist) =>
+						(artist.nb_fan ?? 0) < DEEZER_OBVIOUSLY_POPULAR_FAN_THRESHOLD,
+				)
+			: similarArtists;
 
 		const candidates = shuffle([
 			...new Map(
-				similarArtists
+				preFiltered
 					.map((artist) => artist.name?.trim())
 					.filter((name): name is string => !!name)
 					.map((name) => [name.toLowerCase(), name] as const),

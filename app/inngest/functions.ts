@@ -363,7 +363,7 @@ async function deleteStalePlaylistBatch(
 
 export const cleanupStalePlaylists = inngest.createFunction(
 	{ id: 'cleanup-stale-playlists', concurrency: 1 },
-	{ event: 'playlist/cleanup-stale' },
+	[{ cron: '0 3 1 * *' }, { event: 'playlist/cleanup-stale' }],
 	async ({ event, step }) => {
 		const dryRun = Boolean(event.data?.dryRun);
 

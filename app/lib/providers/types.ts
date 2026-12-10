@@ -1,4 +1,5 @@
 import type { Song } from '../../generated/prisma';
+import type { YearRange } from '../releaseYear/range';
 
 export const PROVIDER_NAMES = ['spotify', 'youtube'] as const;
 export type ProviderName = (typeof PROVIDER_NAMES)[number];
@@ -67,6 +68,8 @@ export interface MusicProvider {
 		artistId: string,
 		signal?: AbortSignal,
 		ctx?: ProviderAuthCtx,
+		/** Providers with album data skip albums released outside this window. */
+		yearRange?: YearRange,
 	): Promise<ProviderTrack[]>;
 
 	getPlaylistDetails(

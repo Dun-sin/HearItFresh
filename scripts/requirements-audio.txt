@@ -1,0 +1,7 @@
+fastapi>=0.115.0
+uvicorn>=0.32.0
+httpx>=0.27.0
+numpy>=1.26.0
+torch>=2.3.0
+transformers>=4.44.0
+nnAudio>=0.3.3

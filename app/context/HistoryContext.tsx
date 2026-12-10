@@ -20,7 +20,11 @@ export function HistoryProvider({ children }: { children: React.ReactNode }) {
 
 	const removeHistoryItem = (text: string) => {
 		setHistory((prevHistory) =>
-			prevHistory ? prevHistory.filter((item) => item.text !== text) : null,
+			prevHistory
+				? prevHistory.filter(
+						(item) => item.text !== text && item.sourcePlaylist?.id !== text,
+					)
+				: null,
 		);
 	};
 

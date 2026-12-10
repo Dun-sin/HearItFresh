@@ -16,6 +16,7 @@ import { useAuth } from '../context/authContext';
 type PlaylistViewContextType = {
 	showingTracks: playlistSongDetails[];
 	loading: loadingType;
+	isFetchingTracks: boolean;
 	startedEditing: boolean;
 	tracksDeleted: playlistSongDetails[];
 	deleteTrack: (id: string) => void;
@@ -54,6 +55,7 @@ export const PlaylistViewProvider: React.FC<{ children: React.ReactNode }> = ({
 		isLoading: false,
 		message: null,
 	});
+	const [isFetchingTracks, setIsFetchingTracks] = useState(true);
 	const [startedEditing, setStartedEditing] = useState(false);
 	const [tracks, setTracks] = useState<playlistSongDetails[]>([]);
 	const [showingTracks, setShowingTracks] = useState<playlistSongDetails[]>([]);
@@ -68,35 +70,39 @@ export const PlaylistViewProvider: React.FC<{ children: React.ReactNode }> = ({
 
 	const getTracks = useCallback(async () => {
 		// auth restores asynchronously, so skip until there's a token to send
-		if (provider === 'youtube' && !user?.user_id && !guestCredentials) return;
+		if (provider === 'youtube' && !user?.user_id && !guestCredentials) {
+			return;
+		}
 
-		let data: unknown;
+		setIsFetchingTracks(true);
 		try {
-			data = await getPlaylistTracks(
+			const data = await getPlaylistTracks(
 				link,
 				false,
 				provider,
 				user?.user_id,
 				guestCredentials,
 			);
+
+			if (!Array.isArray(data)) {
+				console.error('Failed to load playlist tracks:', data);
+				return;
+			}
+
+			const fetchedTracks = data.map((item: any) => ({
+				id: item.externalId,
+				name: item.name,
+				artist: item.artistNames,
+				image: item.imageUrl,
+			}));
+
+			setTracks(fetchedTracks);
+			setShowingTracks(fetchedTracks);
 		} catch (err) {
 			console.error('Failed to load playlist tracks:', err);
-			return;
+		} finally {
+			setIsFetchingTracks(false);
 		}
-
-		if (!Array.isArray(data)) {
-			console.error('Failed to load playlist tracks:', data);
-			return;
-		}
-
-		const tracks = data.map((item: any) => ({
-			id: item.externalId,
-			name: item.name,
-			artist: item.artistNames,
-			image: item.imageUrl,
-		}));
-
-		setTracks(tracks);
 	}, [link, provider, user?.user_id, guestCredentials]);
 
 	useEffect(() => {
@@ -173,6 +179,7 @@ export const PlaylistViewProvider: React.FC<{ children: React.ReactNode }> = ({
 		() => ({
 			showingTracks,
 			loading,
+			isFetchingTracks,
 			startedEditing,
 			tracksDeleted,
 			deleteTrack,
@@ -180,7 +187,7 @@ export const PlaylistViewProvider: React.FC<{ children: React.ReactNode }> = ({
 			saveTracks,
 			restoreSelectedTracks,
 		}),
-		[showingTracks, loading, startedEditing, tracksDeleted],
+		[showingTracks, loading, isFetchingTracks, startedEditing, tracksDeleted],
 	);
 
 	return (
