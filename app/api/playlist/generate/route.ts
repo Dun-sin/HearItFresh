@@ -26,9 +26,16 @@ export async function POST(req: Request) {
 		provider,
 		guestCredentials,
 		cancellationId,
+		replacePlaylistId,
 	} = body;
 
 	const resolvedProvider = isProviderName(provider) ? provider : 'spotify';
+	const resolvedReplacePlaylistId =
+		resolvedProvider === 'spotify' &&
+		typeof replacePlaylistId === 'string' &&
+		replacePlaylistId.trim()
+			? replacePlaylistId.trim()
+			: undefined;
 
 	const isGuest = !userId;
 
@@ -48,6 +55,7 @@ export async function POST(req: Request) {
 				persistResult: false,
 				guestCredentials,
 				cancellationId,
+				replacePlaylistId: resolvedReplacePlaylistId,
 			},
 		});
 
@@ -91,6 +99,7 @@ export async function POST(req: Request) {
 			generatedPlaylistId: dbRecord.id,
 			persistResult: true,
 			cancellationId,
+			replacePlaylistId: resolvedReplacePlaylistId,
 		};
 		const { ids } = await inngest.send({
 			name: 'playlist/generate',

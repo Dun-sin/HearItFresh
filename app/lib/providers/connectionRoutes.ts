@@ -22,17 +22,29 @@ const providerOAuth: Record<ProviderName, ProviderOAuth> = {
 	youtube: youtubeOAuth,
 };
 
-const callbackUrl = (origin: string, provider: ProviderName) =>
-	`${origin}/api/${provider}/callback`;
+const loopbackOrigin = (origin: string) => {
+	const url = new URL(origin);
+	if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
+	return url.origin;
+};
+
+const callbackOrigin = (origin: string, oauth: ProviderOAuth) =>
+	oauth.useLoopbackIp ? loopbackOrigin(origin) : origin;
+
+const callbackUrl = (origin: string, oauth: ProviderOAuth) =>
+	`${callbackOrigin(origin, oauth)}/api/${oauth.provider}/callback`;
 
 export const connectRoute = (provider: ProviderName) => async (req: Request) => {
+	const oauth = providerOAuth[provider];
 	const url = new URL(req.url);
-	const state = signOAuthState(url.searchParams.get('userId'));
+	const origin = requestOrigin(req);
+	const oauthOrigin = callbackOrigin(origin, oauth);
+	const state = signOAuthState(
+		url.searchParams.get('userId'),
+		origin !== oauthOrigin ? origin : null,
+	);
 	return NextResponse.redirect(
-		providerOAuth[provider].authorizeUrl(
-			callbackUrl(requestOrigin(req), provider),
-			state,
-		),
+		oauth.authorizeUrl(callbackUrl(origin, oauth), state),
 	);
 };
 
@@ -44,16 +56,18 @@ export const callbackRoute = (provider: ProviderName) => async (req: Request) =>
 	const rawState = url.searchParams.get('state');
 	const providerError = url.searchParams.get('error');
 
+	const state = rawState ? verifyOAuthState(rawState) : { ok: false as const };
+	const returnOrigin = state.ok && state.returnOrigin ? state.returnOrigin : origin;
+
 	const fail = (reason: string) => {
 		console.error(`[${provider}/callback] error: ${reason}`);
 		return NextResponse.redirect(
-			`${origin}/?${provider}=error&reason=${encodeURIComponent(reason)}`,
+			`${returnOrigin}/?${provider}=error&reason=${encodeURIComponent(reason)}`,
 		);
 	};
 
 	if (providerError) return fail(`${oauth.label} returned error=${providerError}`);
 
-	const state = rawState ? verifyOAuthState(rawState) : { ok: false as const };
 	if (!state.ok) {
 		return fail(rawState ? 'state signature invalid or expired' : 'missing state param');
 	}
@@ -61,7 +75,7 @@ export const callbackRoute = (provider: ProviderName) => async (req: Request) =>
 
 	let tokens: Awaited<ReturnType<typeof exchangeCode>>;
 	try {
-		tokens = await exchangeCode(oauth, code, callbackUrl(origin, provider));
+		tokens = await exchangeCode(oauth, code, callbackUrl(origin, oauth));
 	} catch (error) {
 		return fail(`token exchange failed (${describeOAuthError(error)})`);
 	}
@@ -93,7 +107,7 @@ export const callbackRoute = (provider: ProviderName) => async (req: Request) =>
 		} catch (error: any) {
 			return fail(`couldn't save the connection (${error?.message ?? 'unknown error'})`);
 		}
-		return NextResponse.redirect(`${origin}/?${query}`);
+		return NextResponse.redirect(`${returnOrigin}/?${query}`);
 	}
 
 	const fragment = new URLSearchParams({
@@ -102,7 +116,7 @@ export const callbackRoute = (provider: ProviderName) => async (req: Request) =>
 		exp: expiresAtFrom(tokens.expiresIn).toISOString(),
 		...(providerAccountId ? { aid: providerAccountId } : {}),
 	});
-	return NextResponse.redirect(`${origin}/?${query}#${fragment}`);
+	return NextResponse.redirect(`${returnOrigin}/?${query}#${fragment}`);
 };
 
 export const statusRoute = (provider: ProviderName) => async (req: Request) => {

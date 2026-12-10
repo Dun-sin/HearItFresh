@@ -204,6 +204,9 @@ const GeneratedPlaylistBlock = ({
 	const hasArtistDirection = Boolean(artistInfo?.name);
 	const status = playlist.status?.toLowerCase();
 	const isCompleted = status === 'completed';
+	const isReplaced = isCompleted && Boolean(playlist.replacedAt);
+	const isInUserLibrary =
+		isCompleted && !isReplaced && Boolean(playlist.ownedByUser);
 	const seeds = playlist.seeds ?? [];
 	const seedCount = seeds.length;
 	const statusLabel = getStatusLabel(playlist.status);
@@ -222,13 +225,33 @@ const GeneratedPlaylistBlock = ({
 		/* Concentric inner block: outer 12px, padding 4px -> seed artwork & action buttons 8px */
 		<div className='rounded-[12px] bg-surface p-1 flex flex-col gap-2'>
 			<div className='flex flex-wrap items-center justify-between gap-2 px-2 pt-2'>
-				<div className='flex items-center gap-2'>
+				<div className='flex flex-wrap items-center gap-2'>
 					<h4 className='text-t-sm font-semibold text-ink'>Seed tracks</h4>
 					<span
 						className={`inline-flex items-center gap-1 rounded-[8px] px-2 py-0.5 text-t-sm font-medium ${statusStyles.wrapper}`}>
 						<span className={`${statusStyles.icon} text-t-sm`} />
 						{statusLabel}
 					</span>
+					{isInUserLibrary && (
+						<span className='inline-flex items-center gap-1 rounded-[8px] bg-brand/15 px-2 py-0.5 text-t-sm font-medium text-brand'>
+							<Icon
+								icon='material-symbols:library-music-outline-rounded'
+								className='h-3.5 w-3.5 shrink-0'
+							/>
+							In your library
+						</span>
+					)}
+					{isReplaced && (
+						<span
+							title='A newer mix replaced the tracks in this playlist'
+							className='inline-flex items-center gap-1 rounded-[8px] bg-surface-subtle px-2 py-0.5 text-t-sm font-medium text-ink-muted'>
+							<Icon
+								icon='material-symbols:swap-horiz-rounded'
+								className='h-3.5 w-3.5 shrink-0'
+							/>
+							Replaced
+						</span>
+					)}
 				</div>
 
 				{hasArtistDirection && (
@@ -313,7 +336,7 @@ const GeneratedPlaylistBlock = ({
 							<span>Reuse seeds</span>
 						</button>
 					)}
-					{isCompleted && playlist.playlistLink && (
+					{isCompleted && playlist.playlistLink && !isReplaced && (
 						<a
 							href={playlist.playlistLink}
 							target='_blank'

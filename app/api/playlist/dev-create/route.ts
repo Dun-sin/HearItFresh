@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server';
 import { getProvider, isProviderName } from '@/app/lib/providers';
+import { replaceSpotifyPlaylist } from '@/app/lib/providers/spotify';
 import type {
 	ProviderAuthCtx,
+	ProviderPlaylist,
 	ProviderTrackRef,
 } from '@/app/lib/providers/types';
-import { addGeneratedSongsForUser } from '@/app/lib/db';
+import {
+	addGeneratedSongsForUser,
+	markSpotifyPlaylistReplaced,
+} from '@/app/lib/db';
 
 export async function POST(req: Request) {
 	try {
@@ -15,6 +20,7 @@ export async function POST(req: Request) {
 			description,
 			userId,
 			guestCredentials,
+			replacePlaylistId,
 		} = await req.json();
 
 		const resolvedProvider = isProviderName(provider) ? provider : 'spotify';
@@ -24,31 +30,55 @@ export async function POST(req: Request) {
 			guestCredentials,
 		};
 
-		const playlistInfo = await musicProvider.createPlaylist(
-			playlistName,
-			description,
-			authCtx,
-		);
+		let playlistInfo: ProviderPlaylist | null = null;
+		let replacedExisting = false;
 
-		if ('isError' in playlistInfo) {
-			return NextResponse.json(
-				{
-					error:
-						playlistInfo.err instanceof Error
-							? playlistInfo.err.message
-							: String(playlistInfo.err),
-				},
-				{ status: 500 },
+		if (
+			resolvedProvider === 'spotify' &&
+			typeof replacePlaylistId === 'string' &&
+			replacePlaylistId.trim()
+		) {
+			playlistInfo = await replaceSpotifyPlaylist(
+				replacePlaylistId.trim(),
+				playlistName,
+				description,
+				tracks,
+				authCtx,
 			);
+			if (playlistInfo) replacedExisting = true;
 		}
 
-		await musicProvider.addTracksToPlaylist(
-			tracks,
-			playlistInfo.externalId,
-			authCtx,
-		);
+		if (!playlistInfo) {
+			const created = await musicProvider.createPlaylist(
+				playlistName,
+				description,
+				authCtx,
+			);
+
+			if ('isError' in created) {
+				return NextResponse.json(
+					{
+						error:
+							created.err instanceof Error
+								? created.err.message
+								: String(created.err),
+					},
+					{ status: 500 },
+				);
+			}
+
+			await musicProvider.addTracksToPlaylist(
+				tracks,
+				created.externalId,
+				authCtx,
+			);
+			playlistInfo = created;
+		}
 
 		if (userId) {
+			if (replacedExisting) {
+				await markSpotifyPlaylistReplaced(userId, playlistInfo.externalId);
+			}
 			await addGeneratedSongsForUser(
 				userId,
 				tracks.map((t: ProviderTrackRef) => t.externalId),
@@ -57,11 +87,13 @@ export async function POST(req: Request) {
 		}
 
 		return NextResponse.json({
+			playlistId: playlistInfo.externalId,
 			link: playlistInfo.link,
 			name: playlistInfo.name,
 			provider: resolvedProvider,
 			ownedByUser: playlistInfo.ownedByUser,
 			userAccountFailed: playlistInfo.userAccountFailed,
+			replacedExisting,
 		});
 	} catch (error: any) {
 		console.error('dev-create playlist failed:', error);

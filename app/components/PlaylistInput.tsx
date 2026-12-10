@@ -80,6 +80,7 @@ const PlaylistInput = () => {
 		clickSeed,
 		removeSeed,
 		clearSelection,
+		clearSeeds,
 		selectAllSeeds,
 	} = useSeedSongs();
 
@@ -109,8 +110,31 @@ const PlaylistInput = () => {
 		</span>
 	);
 
-	const linkInput = (
-		<>
+	const linkSection = (
+		<div className='flex flex-col gap-2 w-full'>
+			<div className='flex flex-wrap items-center justify-between gap-2 px-2 pt-1'>
+				<label
+					htmlFor='spotifyPlaylist'
+					className='flex items-center gap-2 text-t-md font-semibold text-ink'>
+					<span>Playlist link</span>
+					{!spotifyConnected && optionalTag}
+				</label>
+
+				<div className='flex items-center gap-2'>
+					{extractedSongs.length === 0 && (
+						<span className='hidden sm:inline text-t-sm text-ink-muted'>
+							Paste a Spotify or YouTube Music link to pick seed songs
+						</span>
+					)}
+					<InfoTooltip
+						label='Upload a playlist to select songs for matching'
+						width={240}>
+						Paste any public Spotify or YouTube Music playlist link to pick
+						5–10 seed tracks and discover matching songs.
+					</InfoTooltip>
+				</div>
+			</div>
+
 			{/* Concentric inside 32px card with 12px padding -> 20px */}
 			<div className='relative flex items-center'>
 				<Icon
@@ -128,7 +152,7 @@ const PlaylistInput = () => {
 					placeholder='Paste a Spotify or YouTube Music playlist link...'
 					className='h-12 w-full rounded-[20px] border-0 bg-surface-subtle pl-11 pr-4 text-t-md text-ink placeholder:text-ink-faint ring-1 ring-inset ring-line/[0.08] transition-[background-color,box-shadow] duration-150 ease-ease-out-expo focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand disabled:opacity-55 disabled:cursor-not-allowed'
 					ref={spotifyPlaylist}
-					defaultValue={playlistLink}
+					value={playlistLink}
 					onChange={(e) => setPlaylistLink(e.target.value)}
 					aria-label='playlistLink'
 				/>
@@ -145,7 +169,7 @@ const PlaylistInput = () => {
 					Not a valid Spotify or YouTube Music playlist link
 				</p>
 			)}
-		</>
+		</div>
 	);
 
 	return (
@@ -161,35 +185,10 @@ const PlaylistInput = () => {
 					<SeedSourceTabs source={source} onChange={setSeedSource} />
 					{source === 'listening' && <ListeningSource />}
 					{source === 'library' && <LibraryPlaylists />}
-					{source === 'link' && linkInput}
+					{source === 'link' && linkSection}
 				</div>
 			) : (
-				<div className='flex flex-col gap-2 w-full'>
-					<div className='flex flex-wrap items-center justify-between gap-2 px-2 pt-1'>
-						<label
-							htmlFor='spotifyPlaylist'
-							className='flex items-center gap-2 text-t-md font-semibold text-ink'>
-							<span>Playlist link</span>
-							{optionalTag}
-						</label>
-
-						<div className='flex items-center gap-2'>
-							{extractedSongs.length === 0 && (
-								<span className='hidden sm:inline text-t-sm text-ink-muted'>
-									Paste a Spotify or YouTube Music link to pick seed songs
-								</span>
-							)}
-							<InfoTooltip
-								label='Upload a playlist to select songs for matching'
-								width={240}>
-								Paste any public Spotify or YouTube Music playlist link to pick
-								5–10 seed tracks and discover matching songs.
-							</InfoTooltip>
-						</div>
-					</div>
-
-					{linkInput}
-				</div>
+				linkSection
 			)}
 
 			{extractedSongs.length > 0 && (
@@ -208,14 +207,31 @@ const PlaylistInput = () => {
 							</p>
 						</div>
 
-						<span
-							className={`inline-flex items-center rounded-[12px] px-3 py-1 text-t-sm font-semibold tabular-nums transition-colors duration-150 ${
-								seedCountReady
-									? 'bg-brand/15 text-brand'
-									: 'bg-surface text-ink-muted'
-							}`}>
-							{selectedSeedIds.size} / 10 selected
-						</span>
+						<div className='flex items-center gap-2'>
+							<span
+								className={`inline-flex items-center rounded-[12px] px-3 py-1 text-t-sm font-semibold tabular-nums transition-colors duration-150 ${
+									seedCountReady
+										? 'bg-brand/15 text-brand'
+										: 'bg-surface text-ink-muted'
+								}`}>
+								{selectedSeedIds.size} / 10 selected
+							</span>
+							<button
+								type='button'
+								disabled={loading}
+								onClick={() => {
+									clearSeeds();
+									setPlaylistLink('');
+								}}
+								aria-label='Close seed songs'
+								title='Close seed songs'
+								className='flex h-8 w-8 items-center justify-center rounded-[12px] bg-surface text-ink-muted transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-surface-elevated hover:text-ink active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60'>
+								<Icon
+									icon='material-symbols:close-rounded'
+									className='h-4 w-4'
+								/>
+							</button>
+						</div>
 					</div>
 
 					{needsMoreArtistSeeds && (

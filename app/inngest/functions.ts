@@ -6,6 +6,7 @@ import { getProvider } from '../lib/providers';
 import {
 	discardUnwritableUserPlaylist,
 	isAuthRejection,
+	replaceSpotifyPlaylist,
 } from '../lib/providers/spotify';
 import type { ProviderAuthCtx, ProviderName } from '../lib/providers/types';
 import { NonRetriableError, RetryAfterError } from 'inngest';
@@ -16,7 +17,10 @@ import {
 	SpotifyAppAccountUnavailableError,
 } from '../lib/spotify-dummy-auth';
 import { spotifyErrors } from '../lib/retry';
-import { addGeneratedSongsForUser } from '../lib/db';
+import {
+	addGeneratedSongsForUser,
+	markSpotifyPlaylistReplaced,
+} from '../lib/db';
 import { buildArtistPlaylistName } from '../lib/helpers';
 import { validateGenerationRequest } from '../lib/generatePlaylist/validate';
 
@@ -46,6 +50,7 @@ export const generatePlaylist = inngest.createFunction(
 			provider = 'spotify' as ProviderName,
 			persistResult = true,
 			guestCredentials,
+			replacePlaylistId,
 		} = event.data;
 
 		const request = validateGenerationRequest(event.data);
@@ -117,67 +122,97 @@ export const generatePlaylist = inngest.createFunction(
 			? artistName
 			: 'Created by HearItFresh';
 
-		const createdPlaylist = await step.run('create-playlist', async () => {
-			// Each provider's own createPlaylist/addTracksToPlaylist already
-			// authenticates itself (see spotifyProvider/youtubeProvider) — an
-			// extra ensureAuth() here would just double the token fetch/refresh.
-			const created = await getProvider(provider).createPlaylist(
-				playlistName,
-				playlistDescription,
-				authCtx,
-			);
-			if ('isError' in created) throwPlaylistCreationError(created.err);
-			return created;
-		});
+		let replacedExisting = false;
+		let playlistInfo: Awaited<ReturnType<ReturnType<typeof getProvider>['createPlaylist']>> extends infer R
+			? Exclude<R, { isError: true; err: unknown }>
+			: never;
 
-		let playlistInfo: typeof createdPlaylist = createdPlaylist;
+		const replacedPlaylist =
+			provider === 'spotify' &&
+			typeof replacePlaylistId === 'string' &&
+			replacePlaylistId.trim()
+				? await step.run('replace-playlist', async () =>
+						replaceSpotifyPlaylist(
+							replacePlaylistId.trim(),
+							playlistName,
+							playlistDescription,
+							result.tracks,
+							authCtx,
+						),
+					)
+				: null;
 
-		try {
-			await step.run('add-tracks-to-playlist', async () => {
-				try {
-					await getProvider(provider).addTracksToPlaylist(
-						result.tracks,
-						createdPlaylist.externalId,
-						authCtx,
-					);
-				} catch (err) {
-					if (
-						provider === 'spotify' &&
-						createdPlaylist.ownedByUser &&
-						isAuthRejection(err)
-					) {
-						throw new NonRetriableError(USER_PLAYLIST_UNWRITABLE, { cause: err });
-					}
-					throw err;
-				}
-			});
-		} catch (err) {
-			if (!(err instanceof Error) || err.message !== USER_PLAYLIST_UNWRITABLE) {
-				throw err;
-			}
-
-			await step.run('discard-unwritable-user-playlist', () =>
-				discardUnwritableUserPlaylist(createdPlaylist.externalId, authCtx),
-			);
-
-			playlistInfo = await step.run('create-fallback-playlist', async () => {
-				const created = await getProvider('spotify').createPlaylist(
+		if (replacedPlaylist) {
+			playlistInfo = replacedPlaylist;
+			replacedExisting = true;
+		} else {
+			const createdPlaylist = await step.run('create-playlist', async () => {
+				// Each provider's own createPlaylist/addTracksToPlaylist already
+				// authenticates itself (see spotifyProvider/youtubeProvider) — an
+				// extra ensureAuth() here would just double the token fetch/refresh.
+				const created = await getProvider(provider).createPlaylist(
 					playlistName,
 					playlistDescription,
-					{},
+					authCtx,
 				);
 				if ('isError' in created) throwPlaylistCreationError(created.err);
-				return { ...created, ownedByUser: false, userAccountFailed: true };
+				return created;
 			});
 
-			const fallbackPlaylistId = playlistInfo.externalId;
-			await step.run('add-tracks-to-fallback-playlist', () =>
-				getProvider('spotify').addTracksToPlaylist(
-					result.tracks,
-					fallbackPlaylistId,
-					{},
-				),
-			);
+			playlistInfo = createdPlaylist;
+
+			try {
+				await step.run('add-tracks-to-playlist', async () => {
+					try {
+						await getProvider(provider).addTracksToPlaylist(
+							result.tracks,
+							createdPlaylist.externalId,
+							authCtx,
+						);
+					} catch (err) {
+						if (
+							provider === 'spotify' &&
+							createdPlaylist.ownedByUser &&
+							isAuthRejection(err)
+						) {
+							throw new NonRetriableError(USER_PLAYLIST_UNWRITABLE, {
+								cause: err,
+							});
+						}
+						throw err;
+					}
+				});
+			} catch (err) {
+				if (
+					!(err instanceof Error) ||
+					err.message !== USER_PLAYLIST_UNWRITABLE
+				) {
+					throw err;
+				}
+
+				await step.run('discard-unwritable-user-playlist', () =>
+					discardUnwritableUserPlaylist(createdPlaylist.externalId, authCtx),
+				);
+
+				playlistInfo = await step.run('create-fallback-playlist', async () => {
+					const created = await getProvider('spotify').createPlaylist(
+						playlistName,
+						playlistDescription,
+						{},
+					);
+					if ('isError' in created) throwPlaylistCreationError(created.err);
+					return { ...created, ownedByUser: false, userAccountFailed: true };
+				});
+
+				const fallbackPlaylistId = playlistInfo.externalId;
+				await step.run('add-tracks-to-fallback-playlist', () =>
+					getProvider('spotify').addTracksToPlaylist(
+						result.tracks,
+						fallbackPlaylistId,
+						{},
+					),
+				);
+			}
 		}
 
 		const { externalId, link, name, ownedByUser, userAccountFailed } =
@@ -196,16 +231,25 @@ export const generatePlaylist = inngest.createFunction(
 
 		const playlistOutput = await step.run('finalize-playlist-output', async () => {
 			return {
+				playlistId: playListID,
 				link,
 				name,
 				...(ownedByUser !== undefined ? { ownedByUser } : {}),
 				...(userAccountFailed ? { userAccountFailed } : {}),
+				...(replacedExisting ? { replacedExisting: true } : {}),
 				...(result.summary ? { summary: result.summary } : {}),
 			};
 		});
 
 		if (persistResult && generatedPlaylistId) {
 			await step.run('save-playlist-to-db', async () => {
+				if (replacedExisting && userId) {
+					await markSpotifyPlaylistReplaced(
+						userId,
+						playListID,
+						generatedPlaylistId,
+					);
+				}
 				await prisma.generatedPlaylist.updateMany({
 					where: { inngestRunId: runId },
 					data: {
@@ -213,6 +257,7 @@ export const generatePlaylist = inngest.createFunction(
 						playlistLink: link,
 						playlistId: playListID,
 						provider,
+						ownedByUser: Boolean(ownedByUser),
 						status: 'completed',
 						errorMessage: null,
 						completedAt: new Date(),

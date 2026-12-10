@@ -10,7 +10,7 @@ import { SpotifyNotConnectedError } from '.';
 import type { ProviderAuthCtx } from '../types';
 
 export const spotifyUserDataRoute =
-	<T extends object>(load: (ctx: ProviderAuthCtx) => Promise<T>) =>
+	<T extends object>(load: (ctx: ProviderAuthCtx, body?: any) => Promise<T>) =>
 	async (req: Request) => {
 		let body: any;
 		try {
@@ -24,10 +24,13 @@ export const spotifyUserDataRoute =
 
 		try {
 			return NextResponse.json(
-				await load({
-					userId: body?.userId,
-					guestCredentials: body?.guestCredentials,
-				}),
+				await load(
+					{
+						userId: body?.userId,
+						guestCredentials: body?.guestCredentials,
+					},
+					body,
+				),
 			);
 		} catch (err) {
 			if (err instanceof SpotifyNotConnectedError) {

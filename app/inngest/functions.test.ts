@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
 	generateSeedPlaylist: vi.fn(),
 	discardUnwritableUserPlaylist: vi.fn(),
+	replaceSpotifyPlaylist: vi.fn(),
 	addGeneratedSongsForUser: vi.fn(),
+	markSpotifyPlaylistReplaced: vi.fn(),
 	findUnique: vi.fn(),
 	update: vi.fn(),
 	updateMany: vi.fn(),
@@ -29,6 +31,7 @@ vi.mock('../lib/providers', () => ({
 }));
 vi.mock('../lib/providers/spotify', () => ({
 	discardUnwritableUserPlaylist: mocks.discardUnwritableUserPlaylist,
+	replaceSpotifyPlaylist: mocks.replaceSpotifyPlaylist,
 	isAuthRejection: (err: any) => err?.statusCode === 401 || err?.statusCode === 403,
 }));
 vi.mock('../lib/prisma', () => ({
@@ -40,7 +43,10 @@ vi.mock('../lib/prisma', () => ({
 		},
 	},
 }));
-vi.mock('../lib/db', () => ({ addGeneratedSongsForUser: mocks.addGeneratedSongsForUser }));
+vi.mock('../lib/db', () => ({
+	addGeneratedSongsForUser: mocks.addGeneratedSongsForUser,
+	markSpotifyPlaylistReplaced: mocks.markSpotifyPlaylistReplaced,
+}));
 vi.mock('../lib/helpers', () => ({ buildArtistPlaylistName: (name: string) => `Songs from ${name}` }));
 
 import { generatePlaylist } from './functions';
@@ -118,12 +124,38 @@ describe('generatePlaylist Inngest function', () => {
 	it("adds the tracks to the user's own playlist when everything works", async () => {
 		const { result, ran } = run();
 
-		expect(await result).toEqual({ link: userPlaylist.link, name: 'Mix', ownedByUser: true });
+		expect(await result).toEqual({
+			playlistId: 'user-pl',
+			link: userPlaylist.link,
+			name: 'Mix',
+			ownedByUser: true,
+		});
 		expect(ran).not.toContain('create-fallback-playlist');
 		expect(mocks.updateMany).toHaveBeenCalledWith({
 			where: { inngestRunId: 'run-1' },
-			data: expect.objectContaining({ playlistId: 'user-pl', status: 'completed' }),
+			data: expect.objectContaining({
+				playlistId: 'user-pl',
+				ownedByUser: true,
+				status: 'completed',
+			}),
 		});
+	});
+
+	it('replaces an existing Spotify playlist in-place and marks older runs as replaced', async () => {
+		mocks.replaceSpotifyPlaylist.mockResolvedValueOnce(userPlaylist);
+
+		const { result, ran } = run({ replacePlaylistId: 'user-pl' });
+
+		expect(await result).toEqual({
+			playlistId: 'user-pl',
+			link: userPlaylist.link,
+			name: 'Mix',
+			ownedByUser: true,
+			replacedExisting: true,
+		});
+		expect(ran).toContain('replace-playlist');
+		expect(ran).not.toContain('create-playlist');
+		expect(mocks.markSpotifyPlaylistReplaced).toHaveBeenCalledWith('u1', 'user-pl', 'g1');
 	});
 
 	it("moves to the app account when the user's token dies before tracks are added", async () => {
@@ -137,6 +169,7 @@ describe('generatePlaylist Inngest function', () => {
 		const { result, ran } = run();
 
 		expect(await result).toEqual({
+			playlistId: 'app-pl',
 			link: appPlaylist.link,
 			name: 'Mix',
 			ownedByUser: false,

@@ -19,7 +19,11 @@ import React, { useRef, useState, useEffect } from 'react';
 import axios from 'axios';
 import SubmitButtionContainer from './SubmitButtonContainer';
 import ConnectYoutubePrompt from './ConnectYoutubePrompt';
+import ReplacePlaylistPrompt, {
+	type ReplacePlaylistDecision,
+} from './ReplacePlaylistPrompt';
 import ArtistModeGuide from './ArtistModeGuide';
+import type { LastOwnedSpotifyPlaylist } from '@/app/lib/providers/spotify';
 import {
 	addToUrl,
 	connectUrl,
@@ -85,6 +89,7 @@ const SubmitButton = () => {
 		guestCredentials,
 		setGuestCredentials,
 		refreshConnection,
+		isProviderConnected,
 	} = useAuth();
 	const { setLoadingMessage } = useLoading();
 	const {
@@ -108,6 +113,8 @@ const SubmitButton = () => {
 		paceMix,
 		soundMix,
 		yearRange,
+		playlistDelivery,
+		setPlaylistDelivery,
 	} = useOptions();
 
 	const {
@@ -165,6 +172,12 @@ const SubmitButton = () => {
 	const connectPromptResolveRef = useRef<((proceed: boolean) => void) | null>(
 		null,
 	);
+	const replacePromptResolveRef = useRef<
+		((decision: ReplacePlaylistDecision) => void) | null
+	>(null);
+	const [replacePromptPlaylist, setReplacePromptPlaylist] =
+		useState<LastOwnedSpotifyPlaylist | null>(null);
+	const seenListeningIdsRef = useRef<Set<string>>(new Set());
 
 	// Terminal state flags
 	const [failed, setFailed] = useState(false);
@@ -547,6 +560,63 @@ const SubmitButton = () => {
 			return;
 		}
 
+		let replacePlaylistId: string | undefined;
+		if (
+			provider === 'spotify' &&
+			isProviderConnected('spotify') &&
+			playlistDelivery !== 'new'
+		) {
+			try {
+				setLoadingMessage('Checking your Spotify library...');
+				const candidatePlaylistId =
+					(user?.user_id
+						? localStorage.getItem('hearitfresh-last-spotify-playlist')
+						: sessionStorage.getItem(
+								'hearitfresh-guest-last-spotify-playlist',
+							)) ?? undefined;
+				const { data } = await axios.post('/api/spotify/last-playlist', {
+					userId: user?.user_id,
+					guestCredentials: guestCredentialsFor('spotify'),
+					candidatePlaylistId,
+				});
+				const lastPlaylist = (data?.playlist ??
+					null) as LastOwnedSpotifyPlaylist | null;
+				if (lastPlaylist) {
+					if (playlistDelivery === 'replace') {
+						replacePlaylistId = lastPlaylist.id;
+					} else {
+						setLoadingMessage(null);
+						const decision = await new Promise<ReplacePlaylistDecision>(
+							(resolve) => {
+								replacePromptResolveRef.current = resolve;
+								setReplacePromptPlaylist(lastPlaylist);
+							},
+						);
+						if (decision.action === 'cancel') {
+							setButtonClicked(false);
+							setLoading(false);
+							return;
+						}
+						if (decision.remember) {
+							setPlaylistDelivery(
+								decision.action === 'replace' ? 'replace' : 'new',
+							);
+						}
+						if (decision.action === 'replace') {
+							replacePlaylistId = lastPlaylist.id;
+						}
+					}
+				}
+			} catch (err) {
+				console.warn(
+					'[handleSeedPlaylistGeneration] Could not check last Spotify playlist; creating a fresh one:',
+					err,
+				);
+			} finally {
+				setLoadingMessage(null);
+			}
+		}
+
 		const startedAt = Date.now();
 		setGenerationStartedAt(startedAt);
 		setGenerationArtistName(selectedArtist?.name ?? null);
@@ -587,6 +657,7 @@ const SubmitButton = () => {
 					provider,
 					sourcePlaylistId,
 					cancellationId: cancellationIdRef.current,
+					replacePlaylistId,
 				};
 				const { data: generateData } = await axios.post(
 					'/api/playlist/generate',
@@ -671,7 +742,9 @@ const SubmitButton = () => {
 
 				setGenerationStartedAt(null);
 				setLoadingMessage(
-					`Creating your new playlist on ${provider === 'youtube' ? 'YouTube Music' : 'Spotify'}...`,
+					replacePlaylistId
+						? 'Updating your playlist on Spotify...'
+						: `Creating your new playlist on ${provider === 'youtube' ? 'YouTube Music' : 'Spotify'}...`,
 				);
 				const { data: createData } = await axios.post(
 					'/api/playlist/dev-create',
@@ -682,6 +755,7 @@ const SubmitButton = () => {
 						description: 'Created by HearItFresh',
 						userId: user?.user_id,
 						guestCredentials: guestCredentialsFor(provider),
+						replacePlaylistId,
 					},
 				);
 				if (
@@ -907,7 +981,12 @@ const SubmitButton = () => {
 		name: string,
 		ownerUserId: string | null | undefined,
 		summary?: unknown,
-		account?: { ownedByUser?: boolean; userAccountFailed?: boolean },
+		account?: {
+			playlistId?: string;
+			ownedByUser?: boolean;
+			userAccountFailed?: boolean;
+			replacedExisting?: boolean;
+		},
 	) => {
 		const derivedProvider = providerOfLink(link);
 		const artistSummary = parseArtistSummary(summary);
@@ -916,10 +995,34 @@ const SubmitButton = () => {
 		clearSeeds();
 		endGeneration();
 		toast.success(
-			account?.ownedByUser
-				? 'Playlist created in your Spotify library'
-				: 'Playlist Created',
+			account?.replacedExisting
+				? 'Playlist updated in your Spotify library'
+				: account?.ownedByUser
+					? 'Playlist created in your Spotify library'
+					: 'Playlist Created',
 		);
+
+		if (
+			derivedProvider === 'spotify' &&
+			account?.ownedByUser &&
+			account?.playlistId
+		) {
+			try {
+				if (ownerUserId) {
+					localStorage.setItem(
+						'hearitfresh-last-spotify-playlist',
+						account.playlistId,
+					);
+				} else {
+					sessionStorage.setItem(
+						'hearitfresh-guest-last-spotify-playlist',
+						account.playlistId,
+					);
+				}
+			} catch {
+				// Ignore storage errors
+			}
+		}
 
 		if (derivedProvider === 'spotify' && account?.userAccountFailed) {
 			if (ownerUserId) refreshConnection('spotify');
@@ -1076,7 +1179,7 @@ const SubmitButton = () => {
 		}
 	}
 
-	async function handleListeningSeeds() {
+	async function handleListeningSeeds(excludeIds: string[] = []) {
 		abortedRef.current = false;
 		inngestStartedRef.current = false;
 		activeGeneratedPlaylistIdRef.current = Math.random()
@@ -1099,6 +1202,7 @@ const SubmitButton = () => {
 			const { data } = await axios.post('/api/spotify/listening', {
 				userId: user?.user_id,
 				guestCredentials: guestCredentialsFor('spotify'),
+				excludeIds,
 			});
 			if (isStale()) return;
 
@@ -1109,7 +1213,17 @@ const SubmitButton = () => {
 				});
 				return;
 			}
-			setExtractedSongs(formatPlaylistTracks(data.tracks));
+			const formatted = formatPlaylistTracks(data.tracks);
+			const nextIds = formatted.map((t) => t.id);
+			const allWereSeen = nextIds.every((id) =>
+				seenListeningIdsRef.current.has(id),
+			);
+			if (allWereSeen) {
+				seenListeningIdsRef.current = new Set(nextIds);
+			} else {
+				nextIds.forEach((id) => seenListeningIdsRef.current.add(id));
+			}
+			setExtractedSongs(formatted);
 		} catch (err: any) {
 			if (isStale()) return;
 			const message = err?.response?.data?.error;
@@ -1127,9 +1241,24 @@ const SubmitButton = () => {
 
 	useEffect(() => {
 		if (!seedRequest) return;
+		const excludeIds =
+			seedRequest.kind === 'listening' && extractedSongs.length > 0
+				? Array.from(
+						new Set([
+							...seenListeningIdsRef.current,
+							...extractedSongs.map((s) => s.id),
+						]),
+					)
+				: [];
+		if (excludeIds.length === 0) {
+			seenListeningIdsRef.current.clear();
+		}
 		clearSeedRequest();
+		clearSeeds();
+		setFailed(false);
+		setErrorMessage(null);
 		setLoading(true);
-		if (seedRequest.kind === 'listening') handleListeningSeeds();
+		if (seedRequest.kind === 'listening') handleListeningSeeds(excludeIds);
 		else handleIfItsAPlaylistLink(seedRequest.link);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [seedRequest]);
@@ -1216,6 +1345,17 @@ const SubmitButton = () => {
 				<ConnectYoutubePrompt
 					onConnect={handleConnectPromptConnect}
 					onCancel={handleConnectPromptCancel}
+				/>
+			)}
+			{replacePromptPlaylist && (
+				<ReplacePlaylistPrompt
+					lastPlaylist={replacePromptPlaylist}
+					onDecide={(decision) => {
+						setReplacePromptPlaylist(null);
+						const resolve = replacePromptResolveRef.current;
+						replacePromptResolveRef.current = null;
+						resolve?.(decision);
+					}}
 				/>
 			)}
 		</>

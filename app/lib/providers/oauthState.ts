@@ -8,13 +8,22 @@ const sign = (payload: string) =>
 		.update(payload)
 		.digest('hex');
 
-export function signOAuthState(userId?: string | null): string {
+export function signOAuthState(
+	userId?: string | null,
+	returnOrigin?: string | null,
+): string {
 	const expiresAt = Date.now() + STATE_TTL_MS;
-	const payload = `${userId ?? ''}.${expiresAt}`;
+	const payload = JSON.stringify({
+		u: userId || null,
+		e: expiresAt,
+		...(returnOrigin ? { o: returnOrigin } : {}),
+	});
 	return Buffer.from(`${payload}.${sign(payload)}`).toString('base64url');
 }
 
-export type OAuthStateResult = { ok: true; userId: string | null } | { ok: false };
+export type OAuthStateResult =
+	| { ok: true; userId: string | null; returnOrigin: string | null }
+	| { ok: false };
 
 export function verifyOAuthState(state: string): OAuthStateResult {
 	try {
@@ -33,16 +42,23 @@ export function verifyOAuthState(state: string): OAuthStateResult {
 			return { ok: false };
 		}
 
-		// `< 0`, not `<= 0`: a guest's payload has no subject, so it's
-		// `.<expiresAt>` and the separator legitimately sits at index 0.
-		const payloadLastDot = payload.lastIndexOf('.');
-		if (payloadLastDot < 0) return { ok: false };
-		const userId = payload.slice(0, payloadLastDot);
-		const expiresAt = Number(payload.slice(payloadLastDot + 1));
-		if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) {
+		const parsed = JSON.parse(payload) as {
+			u?: unknown;
+			e?: unknown;
+			o?: unknown;
+		};
+		if (
+			typeof parsed.e !== 'number' ||
+			!Number.isFinite(parsed.e) ||
+			Date.now() > parsed.e
+		) {
 			return { ok: false };
 		}
-		return { ok: true, userId: userId || null };
+		return {
+			ok: true,
+			userId: typeof parsed.u === 'string' && parsed.u ? parsed.u : null,
+			returnOrigin: typeof parsed.o === 'string' && parsed.o ? parsed.o : null,
+		};
 	} catch {
 		return { ok: false };
 	}

@@ -83,6 +83,8 @@ export type GeneratedPlaylistHistory = {
 	playlistName: string | null;
 	playlistLink: string | null;
 	provider?: string | null;
+	ownedByUser?: boolean;
+	replacedAt?: Date | string | null;
 	completedAt: Date | string | null;
 	createdAt: Date | string;
 	status?: string;

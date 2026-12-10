@@ -3,9 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
 	createPlayList: vi.fn(),
 	addTracksToPlayList: vi.fn(),
+	replaceTracksInPlayList: vi.fn(),
+	updatePlaylistDetails: vi.fn(),
+	getOwnedPlaylistSummary: vi.fn(),
 	getAllTracksInAPlaylist: vi.fn(),
 	getListeningTracks: vi.fn(),
 	getPlaylistOwnerId: vi.fn(),
+	findLastOwnedSpotifyPlaylistId: vi.fn(),
 	getDummyApi: vi.fn(),
 	resolveSpotifyUserAuth: vi.fn(),
 	dropSpotifyConnection: vi.fn(),
@@ -15,6 +19,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../spotify', () => ({
 	createPlayList: mocks.createPlayList,
 	addTracksToPlayList: mocks.addTracksToPlayList,
+	replaceTracksInPlayList: mocks.replaceTracksInPlayList,
+	updatePlaylistDetails: mocks.updatePlaylistDetails,
+	getOwnedPlaylistSummary: mocks.getOwnedPlaylistSummary,
 	removeTracksFromPlaylists: vi.fn(),
 	getArtistDiscographyTracks: vi.fn(),
 	getPlaylistDetails: vi.fn(),
@@ -23,6 +30,9 @@ vi.mock('../../spotify', () => ({
 	getListeningTracks: mocks.getListeningTracks,
 	getPlaylistOwnerId: mocks.getPlaylistOwnerId,
 }));
+vi.mock('../../db', () => ({
+	findLastOwnedSpotifyPlaylistId: mocks.findLastOwnedSpotifyPlaylistId,
+}));
 vi.mock('../../spotifyApi', () => ({ default: mocks.catalogApi, ensureCatalogAuth: vi.fn() }));
 vi.mock('../../spotify-dummy-auth', () => ({ getDummyApi: mocks.getDummyApi }));
 vi.mock('./auth', () => ({
@@ -30,7 +40,13 @@ vi.mock('./auth', () => ({
 	dropSpotifyConnection: mocks.dropSpotifyConnection,
 }));
 
-import { SpotifyNotConnectedError, getListeningSuggestions, spotifyProvider } from '.';
+import {
+	SpotifyNotConnectedError,
+	findLastOwnedSpotifyPlaylist,
+	getListeningSuggestions,
+	replaceSpotifyPlaylist,
+	spotifyProvider,
+} from '.';
 
 const userApi = { name: 'user' };
 const dummyApi = { name: 'dummy' };
@@ -158,6 +174,28 @@ describe('getListeningSuggestions', () => {
 		expect(result.map((t) => t.externalId)).toEqual(['top1', 'liked1', 'top2']);
 	});
 
+	it('returns unseen songs first when excludeIds are provided and wraps around if needed', async () => {
+		mocks.resolveSpotifyUserAuth.mockResolvedValue(connected);
+		mocks.getListeningTracks.mockResolvedValue([
+			ok([track('s1'), track('s2'), track('s3')]),
+			ok([track('l1'), track('l2')]),
+		]);
+
+		const nextBunch = await getListeningSuggestions({ userId: 'u1' }, 2, [
+			's1',
+			'l1',
+		]);
+		expect(nextBunch.map((t) => t.externalId)).toEqual(['s2', 'l2']);
+
+		const wrapped = await getListeningSuggestions({ userId: 'u1' }, 3, [
+			's1',
+			'l1',
+			's2',
+			'l2',
+		]);
+		expect(wrapped.map((t) => t.externalId)).toEqual(['s3', 's1', 'l1']);
+	});
+
 	it('throws the first error when every signal failed', async () => {
 		mocks.resolveSpotifyUserAuth.mockResolvedValue(connected);
 		mocks.getListeningTracks.mockResolvedValue([
@@ -165,5 +203,51 @@ describe('getListeningSuggestions', () => {
 			{ status: 'rejected', reason: { statusCode: 500 } },
 		]);
 		await expect(getListeningSuggestions({ userId: 'u1' })).rejects.toEqual({ statusCode: 403 });
+	});
+});
+
+describe('findLastOwnedSpotifyPlaylist & replaceSpotifyPlaylist', () => {
+	it('returns null if the last playlist is no longer owned by the connected user', async () => {
+		mocks.resolveSpotifyUserAuth.mockResolvedValue(connected);
+		mocks.findLastOwnedSpotifyPlaylistId.mockResolvedValue('pl1');
+		mocks.getOwnedPlaylistSummary.mockResolvedValue({
+			id: 'pl1',
+			name: 'Old Mix',
+			ownerId: 'someone-else',
+			link: 'https://open.spotify.com/playlist/pl1',
+			totalTracks: 20,
+		});
+
+		await expect(findLastOwnedSpotifyPlaylist({ userId: 'u1' })).resolves.toBeNull();
+	});
+
+	it('replaces tracks in-place when the user still owns the playlist', async () => {
+		mocks.resolveSpotifyUserAuth.mockResolvedValue(connected);
+		mocks.getOwnedPlaylistSummary.mockResolvedValue({
+			id: 'pl1',
+			name: 'Old Mix',
+			ownerId: 'me',
+			link: 'https://open.spotify.com/playlist/pl1',
+			totalTracks: 20,
+		});
+		mocks.replaceTracksInPlayList.mockResolvedValue(undefined);
+		mocks.updatePlaylistDetails.mockResolvedValue(undefined);
+
+		const result = await replaceSpotifyPlaylist('pl1', 'New Mix', 'desc', tracks, {
+			userId: 'u1',
+		});
+
+		expect(mocks.replaceTracksInPlayList).toHaveBeenCalledWith(
+			['spotify:track:t1'],
+			'pl1',
+			userApi,
+		);
+		expect(result).toEqual({
+			provider: 'spotify',
+			externalId: 'pl1',
+			link: 'https://open.spotify.com/playlist/pl1',
+			name: 'New Mix',
+			ownedByUser: true,
+		});
 	});
 });

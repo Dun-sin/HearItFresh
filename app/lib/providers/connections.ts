@@ -20,6 +20,8 @@ export type OAuthTokens = {
 export type ProviderOAuth = {
 	provider: ProviderName;
 	label: string;
+	/** Rewrite `localhost` callback origins to `127.0.0.1` (required by Spotify's OAuth rules). */
+	useLoopbackIp?: boolean;
 	authorizeUrl(redirectUri: string, state: string): string;
 	requestToken(params: Record<string, string>): Promise<OAuthTokens>;
 	fetchAccountId?(accessToken: string): Promise<string>;

@@ -1,6 +1,9 @@
 import {
 	createPlayList,
 	addTracksToPlayList,
+	replaceTracksInPlayList,
+	updatePlaylistDetails,
+	getOwnedPlaylistSummary,
 	removeTracksFromPlaylists,
 	getArtistDiscographyTracks as spotifyGetArtistDiscography,
 	getPlaylistDetails as spotifyGetPlaylistDetails,
@@ -9,6 +12,7 @@ import {
 	getListeningTracks,
 	getPlaylistOwnerId,
 } from '../../spotify';
+import { findLastOwnedSpotifyPlaylistId } from '../../db';
 import type SpotifyWebApi from 'spotify-web-api-node';
 import type { YearRange } from '../../releaseYear/range';
 import spotifyApi, { ensureCatalogAuth } from '../../spotifyApi';
@@ -268,6 +272,7 @@ async function requireUserApi(ctx: ProviderAuthCtx): Promise<SpotifyWebApi> {
 export async function getListeningSuggestions(
 	ctx: ProviderAuthCtx,
 	limit = LISTENING_SUGGESTION_COUNT,
+	excludeIds: string[] = [],
 ): Promise<ProviderTrack[]> {
 	const results = await getListeningTracks(await requireUserApi(ctx));
 
@@ -282,23 +287,34 @@ export async function getListeningSuggestions(
 	}
 
 	const seen = new Set<string>();
-	const picked: ProviderTrack[] = [];
+	const allPicked: ProviderTrack[] = [];
 	const longest = Math.max(...lists.map((list) => list.length));
 
-	for (let i = 0; i < longest && picked.length < limit; i++) {
+	for (let i = 0; i < longest; i++) {
 		for (const list of lists) {
 			const track = list[i];
-			if (!track || picked.length >= limit) continue;
+			if (!track) continue;
 
 			const titleKey = `${cleanMusicMetadata(track.name).toLowerCase()}|${track.artists?.[0]?.name?.toLowerCase() ?? ''}`;
 			if (seen.has(track.id) || seen.has(titleKey)) continue;
 			seen.add(track.id);
 			seen.add(titleKey);
-			picked.push(toProviderTrack(track));
+			allPicked.push(toProviderTrack(track));
 		}
 	}
 
-	return picked;
+	if (excludeIds.length === 0) {
+		return allPicked.slice(0, limit);
+	}
+
+	const excluded = new Set(excludeIds);
+	const fresh = allPicked.filter((t) => !excluded.has(t.externalId));
+	if (fresh.length >= limit) {
+		return fresh.slice(0, limit);
+	}
+
+	const fallback = allPicked.filter((t) => excluded.has(t.externalId));
+	return [...fresh, ...fallback].slice(0, limit);
 }
 
 export async function getLibraryPlaylists(
@@ -317,6 +333,125 @@ export async function getLibraryPlaylists(
 			totalTracks: playlist.tracks?.total ?? null,
 			ownedByUser: playlist.owner?.id === user.spotifyUserId,
 		}));
+}
+
+export type LastOwnedSpotifyPlaylist = {
+	id: string;
+	name: string;
+	link: string;
+	totalTracks: number | null;
+};
+
+const isHearItFreshPlaylistName = (name?: string | null) => {
+	if (!name) return false;
+	const lower = name.toLowerCase();
+	return lower.startsWith('hearitfresh') || lower.includes('@hearitfresh.favour.dev');
+};
+
+/**
+ * Returns the user's last HearItFresh-created Spotify playlist if it still exists
+ * and is still owned by the connected Spotify account, otherwise null.
+ */
+export async function findLastOwnedSpotifyPlaylist(
+	ctx: ProviderAuthCtx,
+	candidatePlaylistId?: string | null,
+): Promise<LastOwnedSpotifyPlaylist | null> {
+	const user = await userAuthOrNull(ctx);
+	if (!user) return null;
+
+	const playlistId =
+		candidatePlaylistId ||
+		(ctx.userId ? await findLastOwnedSpotifyPlaylistId(ctx.userId) : null);
+
+	if (playlistId) {
+		const summary = await getOwnedPlaylistSummary(playlistId, user.api);
+		if (summary && summary.ownerId === user.spotifyUserId) {
+			return {
+				id: summary.id,
+				name: summary.name,
+				link: summary.link,
+				totalTracks: summary.totalTracks,
+			};
+		}
+	}
+
+	// Fallback: check the user's Spotify library for an existing HearItFresh playlist
+	// they own (covers dev mode and playlists created before owned_by_user was tracked).
+	try {
+		const playlists = await getCurrentUserPlaylists(user.api);
+		const match = playlists.find(
+			(p) =>
+				p?.id &&
+				p.owner?.id === user.spotifyUserId &&
+				isHearItFreshPlaylistName(p.name),
+		);
+		if (match) {
+			return {
+				id: match.id,
+				name: match.name,
+				link:
+					match.external_urls?.spotify ??
+					`https://open.spotify.com/playlist/${match.id}`,
+				totalTracks:
+					typeof match.tracks?.total === 'number' ? match.tracks.total : null,
+			};
+		}
+	} catch (err) {
+		console.warn(
+			`[spotify] failed to scan user playlists for last HearItFresh playlist: ${formatApiError(err)}`,
+		);
+	}
+
+	return null;
+}
+
+/**
+ * Replaces all tracks in an existing user-owned Spotify playlist in-place.
+ * Returns null when the playlist can't be replaced (disconnected, deleted, or no longer owned)
+ * so the caller can seamlessly fall back to creating a fresh playlist.
+ */
+export async function replaceSpotifyPlaylist(
+	playlistId: string,
+	name: string,
+	description: string,
+	tracks: ProviderTrackRef[],
+	ctx: ProviderAuthCtx,
+): Promise<ProviderPlaylist | null> {
+	const user = await userAuthOrNull(ctx);
+	if (!user) return null;
+
+	const summary = await getOwnedPlaylistSummary(playlistId, user.api);
+	if (!summary || summary.ownerId !== user.spotifyUserId) return null;
+
+	const uris = tracks.map((t) => `${SPOTIFY_TRACK_URI_PREFIX}${t.externalId}`);
+	try {
+		await replaceTracksInPlayList(uris, playlistId, user.api);
+	} catch (err) {
+		if (isAuthRejection(err)) {
+			console.warn(
+				`[spotify] user token rejected while replacing playlist ${playlistId}; falling back to a new playlist`,
+			);
+			await dropSpotifyConnection(ctx);
+			return null;
+		}
+		throw err;
+	}
+
+	try {
+		await updatePlaylistDetails(playlistId, name, description, user.api);
+	} catch (err) {
+		console.warn(
+			`[spotify] replaced tracks in ${playlistId} but couldn't update its name: ${formatApiError(err)}`,
+		);
+	}
+
+	return {
+		provider: 'spotify',
+		externalId: summary.id,
+		link: summary.link,
+		name,
+		ownedByUser: true,
+	};
 }
 
 export const spotifyProvider: MusicProvider = {

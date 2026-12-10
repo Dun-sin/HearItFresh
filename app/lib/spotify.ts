@@ -286,12 +286,6 @@ export async function getListeningTracks(api: SpotifyWebApi) {
 				limit: LISTENING_PAGE_SIZE,
 			}),
 		).then(({ body }) => body.items),
-		retrySpotify('recently played', () =>
-			api.getMyRecentlyPlayedTracks({ limit: LISTENING_PAGE_SIZE }),
-		).then(({ body }) => body.items.map((item) => item.track)),
-		retrySpotify('saved tracks', () =>
-			api.getMySavedTracks({ limit: LISTENING_PAGE_SIZE }),
-		).then(({ body }) => body.items.map((item) => item.track)),
 	]);
 }
 
@@ -369,6 +363,63 @@ export async function addTracksToPlayList(
 	return retrySpotify(`add ${tracks.length} tracks to ${playListID}`, () =>
 		api.addTracksToPlaylist(playListID, tracks),
 	);
+}
+
+export async function replaceTracksInPlayList(
+	tracks: string[],
+	playListID: string,
+	api: SpotifyWebApi,
+) {
+	const firstBatch = tracks.slice(0, 100);
+	await retrySpotify(`replace ${firstBatch.length} tracks in ${playListID}`, () =>
+		api.replaceTracksInPlaylist(playListID, firstBatch),
+	);
+	for (let i = 100; i < tracks.length; i += 100) {
+		await addTracksToPlayList(tracks.slice(i, i + 100), playListID, api);
+	}
+}
+
+export async function updatePlaylistDetails(
+	playListID: string,
+	name: string,
+	description: string,
+	api: SpotifyWebApi,
+) {
+	await retrySpotify(`update playlist details ${playListID}`, () =>
+		api.changePlaylistDetails(playListID, { name, description }),
+	);
+}
+
+export async function getOwnedPlaylistSummary(
+	playListID: string,
+	api: SpotifyWebApi,
+): Promise<{
+	id: string;
+	name: string;
+	ownerId: string | null;
+	link: string;
+	totalTracks: number | null;
+} | null> {
+	try {
+		const { body } = await retrySpotify(`get playlist summary ${playListID}`, () =>
+			api.getPlaylist(playListID, {
+				fields: 'id,name,owner(id),external_urls(spotify),tracks(total)',
+			}),
+		);
+		if (!body?.id) return null;
+		return {
+			id: body.id,
+			name: body.name ?? 'HearItFresh playlist',
+			ownerId: body.owner?.id ?? null,
+			link:
+				body.external_urls?.spotify ??
+				`https://open.spotify.com/playlist/${body.id}`,
+			totalTracks:
+				typeof body.tracks?.total === 'number' ? body.tracks.total : null,
+		};
+	} catch {
+		return null;
+	}
 }
 
 /**

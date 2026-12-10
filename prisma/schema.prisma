@@ -62,6 +62,8 @@ model GeneratedPlaylist {
   sourcePlaylistId String?        @map("source_playlist_id")
   inngestRunId    String?         @map("inngest_run_id")
   provider        String          @default("spotify") @map("provider")
+  ownedByUser     Boolean         @default(false) @map("owned_by_user")
+  replacedAt      DateTime?       @map("replaced_at")
   event           Json?
   status          String          @default("pending")
   seeds           Json?

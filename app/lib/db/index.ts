@@ -60,6 +60,8 @@ export type GeneratedPlaylistHistory = {
 	playlistName: string | null;
 	playlistLink: string | null;
 	provider?: string | null;
+	ownedByUser?: boolean;
+	replacedAt?: Date | null;
 	completedAt: Date | null;
 	createdAt: Date;
 	status?: string;
@@ -192,6 +194,8 @@ export async function getUserHistory(
 				playlistName: true,
 				playlistLink: true,
 				provider: true,
+				ownedByUser: true,
+				replacedAt: true,
 				completedAt: true,
 				createdAt: true,
 				status: true,
@@ -211,6 +215,8 @@ export async function getUserHistory(
 				playlistName: playlist.playlistName,
 				playlistLink: playlist.playlistLink,
 				provider: (playlist as any).provider,
+				ownedByUser: Boolean((playlist as any).ownedByUser),
+				replacedAt: (playlist as any).replacedAt ?? null,
 				completedAt: playlist.completedAt,
 				createdAt: playlist.createdAt,
 				status: playlist.status,
@@ -756,6 +762,43 @@ export async function updateConnectionTokens(
 
 export async function removeConnection(userId: string, provider: ProviderName) {
 	await prisma.providerConnection.deleteMany({ where: { userId, provider } });
+}
+
+export async function findLastOwnedSpotifyPlaylistId(
+	userId: string,
+): Promise<string | null> {
+	const record = await (prisma.generatedPlaylist.findFirst as any)({
+		where: {
+			userId,
+			provider: 'spotify',
+			status: 'completed',
+			ownedByUser: true,
+			playlistId: { not: null },
+		},
+		orderBy: [{ completedAt: 'desc' }, { createdAt: 'desc' }],
+		select: { playlistId: true },
+	});
+	return record?.playlistId ?? null;
+}
+
+export async function markSpotifyPlaylistReplaced(
+	userId: string,
+	playlistId: string,
+	excludeGeneratedPlaylistId?: string | null,
+): Promise<void> {
+	await (prisma.generatedPlaylist.updateMany as any)({
+		where: {
+			userId,
+			provider: 'spotify',
+			playlistId,
+			status: 'completed',
+			replacedAt: null,
+			...(excludeGeneratedPlaylistId
+				? { id: { not: excludeGeneratedPlaylistId } }
+				: {}),
+		},
+		data: { replacedAt: new Date() },
+	});
 }
 
 export async function addGeneratedSongsForUser(

@@ -47,6 +47,7 @@ async function createPlaylist(
 			externalId: created.id,
 			link: created.link,
 			name: created.name,
+			ownedByUser: true,
 		};
 	} catch (err) {
 		return { isError: true, err };

@@ -22,6 +22,7 @@ const SPOTIFY_SCOPE = [
 export const spotifyOAuth: ProviderOAuth = {
 	provider: 'spotify',
 	label: 'Spotify',
+	useLoopbackIp: true,
 
 	authorizeUrl(redirectUri, state) {
 		const url = new URL('https://accounts.spotify.com/authorize');
