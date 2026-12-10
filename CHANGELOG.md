@@ -1,3 +1,10 @@
+# [1.66.0](https://github.com/Dun-sin/HearItFresh/compare/v1.65.0...v1.66.0) (2026-12-10)
+
+
+### Features
+
+* **ui:** add account connection hints and history refresh logic ([e9cbb9d](https://github.com/Dun-sin/HearItFresh/commit/e9cbb9d50d3e52add44b5c2d2de96c4bc08d5db3))
+
 # [1.65.0](https://github.com/Dun-sin/HearItFresh/compare/v1.64.1...v1.65.0) (2026-12-10)
 
 
