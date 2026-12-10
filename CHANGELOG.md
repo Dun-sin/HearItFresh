@@ -1,3 +1,10 @@
+# [1.65.0](https://github.com/Dun-sin/HearItFresh/compare/v1.64.1...v1.65.0) (2026-12-10)
+
+
+### Features
+
+* **ui:** implement "listening to" source for Spotify seed generation ([b0f6edb](https://github.com/Dun-sin/HearItFresh/commit/b0f6edb6451af46e9b5f3e8a14579dd28fd4a0c2))
+
 ## [1.64.1](https://github.com/Dun-sin/HearItFresh/compare/v1.64.0...v1.64.1) (2026-12-10)
 
 
