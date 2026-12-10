@@ -1,3 +1,10 @@
+## [1.64.1](https://github.com/Dun-sin/HearItFresh/compare/v1.64.0...v1.64.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **api:** add fallback to database for playlist status lookup ([bcf5c5b](https://github.com/Dun-sin/HearItFresh/commit/bcf5c5bf570507dc0e9c324a468e9564d62ad508))
+
 # [1.64.0](https://github.com/Dun-sin/HearItFresh/compare/v1.63.0...v1.64.0) (2026-12-10)
 
 
