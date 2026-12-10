@@ -5,6 +5,8 @@ const prisma = vi.hoisted(() => ({
 	generatedPlaylist: { findMany: vi.fn() },
 }));
 
+const NOW = new Date();
+
 vi.mock('../prisma', () => ({ default: prisma }));
 vi.mock('../providers', () => ({
 	getProvider: () => ({ getPlaylistDetails: vi.fn().mockResolvedValue(null) }),
@@ -15,7 +17,7 @@ import { addGeneratedSongsForUser, addUserHistory, removeUserHistory } from '.';
 
 beforeEach(() => {
 	vi.useFakeTimers();
-	vi.setSystemTime(new Date('2026-10-23T12:00:00Z'));
+	vi.setSystemTime(NOW);
 	prisma.generatedPlaylist.findMany.mockResolvedValue([]);
 });
 
@@ -34,7 +36,7 @@ describe('history storage', () => {
 		expect(prisma.user.update.mock.calls[0][0].data.history).toEqual([
 			{
 				text: 'pl1',
-				lastUsed: '2026-10-23T12:00:00.000Z',
+				lastUsed: NOW.toISOString(),
 				sourcePlaylist: { id: 'pl1', name: 'New', provider: 'youtube' },
 			},
 		]);
@@ -52,7 +54,7 @@ describe('history storage', () => {
 		await addUserHistory('u1', 'pl2', { id: 'pl2', name: 'Other' });
 		expect(prisma.user.update.mock.calls[0][0].data.history).toEqual([
 			{ text: 'pl1', lastUsed: 'x' },
-			{ text: 'pl2', lastUsed: '2026-10-23T12:00:00.000Z', sourcePlaylist: { id: 'pl2', name: 'Other' } },
+			{ text: 'pl2', lastUsed: NOW.toISOString(), sourcePlaylist: { id: 'pl2', name: 'Other' } },
 		]);
 	});
 

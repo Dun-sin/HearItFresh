@@ -8,6 +8,7 @@ import {
 } from '../../userFacingErrors';
 import { SpotifyNotConnectedError } from '.';
 import type { ProviderAuthCtx } from '../types';
+import { getSessionUserId } from '../../session';
 
 export const spotifyUserDataRoute =
 	<T extends object>(load: (ctx: ProviderAuthCtx, body?: any) => Promise<T>) =>
@@ -26,7 +27,7 @@ export const spotifyUserDataRoute =
 			return NextResponse.json(
 				await load(
 					{
-						userId: body?.userId,
+						userId: getSessionUserId(req),
 						guestCredentials: body?.guestCredentials,
 					},
 					body,

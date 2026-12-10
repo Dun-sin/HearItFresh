@@ -342,11 +342,9 @@ export type LastOwnedSpotifyPlaylist = {
 	totalTracks: number | null;
 };
 
-const isHearItFreshPlaylistName = (name?: string | null) => {
-	if (!name) return false;
-	const lower = name.toLowerCase();
-	return lower.startsWith('hearitfresh') || lower.includes('@hearitfresh.favour.dev');
-};
+// every playlist the app creates carries this suffix; a looser match could replace one the user made
+const isHearItFreshPlaylistName = (name?: string | null) =>
+	Boolean(name?.toLowerCase().includes('@hearitfresh.favour.dev'));
 
 /**
  * Returns the user's last HearItFresh-created Spotify playlist if it still exists
@@ -405,10 +403,15 @@ export async function findLastOwnedSpotifyPlaylist(
 	return null;
 }
 
+export type ReplacePlaylistResult =
+	| { status: 'replaced'; playlist: ProviderPlaylist }
+	| { status: 'unavailable' }
+	| { status: 'userAccountFailed' };
+
 /**
- * Replaces all tracks in an existing user-owned Spotify playlist in-place.
- * Returns null when the playlist can't be replaced (disconnected, deleted, or no longer owned)
- * so the caller can seamlessly fall back to creating a fresh playlist.
+ * Replaces all tracks in an existing user-owned Spotify playlist in place.
+ * `unavailable`: create a fresh playlist as usual. `userAccountFailed`: the
+ * user's token was rejected, so create on the app account and say so.
  */
 export async function replaceSpotifyPlaylist(
 	playlistId: string,
@@ -416,29 +419,31 @@ export async function replaceSpotifyPlaylist(
 	description: string,
 	tracks: ProviderTrackRef[],
 	ctx: ProviderAuthCtx,
-): Promise<ProviderPlaylist | null> {
-	const user = await userAuthOrNull(ctx);
-	if (!user) return null;
+): Promise<ReplacePlaylistResult> {
+	const resolved = await resolveSpotifyUserAuth(ctx);
+	if (resolved.status === 'failed') return { status: 'userAccountFailed' };
+	if (resolved.status === 'none') return { status: 'unavailable' };
+	const { api, spotifyUserId } = resolved.auth;
 
-	const summary = await getOwnedPlaylistSummary(playlistId, user.api);
-	if (!summary || summary.ownerId !== user.spotifyUserId) return null;
-
-	const uris = tracks.map((t) => `${SPOTIFY_TRACK_URI_PREFIX}${t.externalId}`);
+	let summary: Awaited<ReturnType<typeof getOwnedPlaylistSummary>>;
 	try {
-		await replaceTracksInPlayList(uris, playlistId, user.api);
-	} catch (err) {
-		if (isAuthRejection(err)) {
-			console.warn(
-				`[spotify] user token rejected while replacing playlist ${playlistId}; falling back to a new playlist`,
-			);
-			await dropSpotifyConnection(ctx);
-			return null;
+		summary = await getOwnedPlaylistSummary(playlistId, api);
+		if (!summary || summary.ownerId !== spotifyUserId) {
+			return { status: 'unavailable' };
 		}
-		throw err;
+		const uris = tracks.map((t) => `${SPOTIFY_TRACK_URI_PREFIX}${t.externalId}`);
+		await replaceTracksInPlayList(uris, playlistId, api);
+	} catch (err) {
+		if (!isAuthRejection(err)) throw err;
+		console.warn(
+			`[spotify] user token rejected while replacing playlist ${playlistId}; falling back to the app account`,
+		);
+		await dropSpotifyConnection(ctx);
+		return { status: 'userAccountFailed' };
 	}
 
 	try {
-		await updatePlaylistDetails(playlistId, name, description, user.api);
+		await updatePlaylistDetails(playlistId, name, description, api);
 	} catch (err) {
 		console.warn(
 			`[spotify] replaced tracks in ${playlistId} but couldn't update its name: ${formatApiError(err)}`,
@@ -446,11 +451,14 @@ export async function replaceSpotifyPlaylist(
 	}
 
 	return {
-		provider: 'spotify',
-		externalId: summary.id,
-		link: summary.link,
-		name,
-		ownedByUser: true,
+		status: 'replaced',
+		playlist: {
+			provider: 'spotify',
+			externalId: summary.id,
+			link: summary.link,
+			name,
+			ownedByUser: true,
+		},
 	};
 }
 

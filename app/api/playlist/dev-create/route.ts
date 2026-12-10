@@ -10,6 +10,7 @@ import {
 	addGeneratedSongsForUser,
 	markSpotifyPlaylistReplaced,
 } from '@/app/lib/db';
+import { getSessionUserId } from '@/app/lib/session';
 
 export async function POST(req: Request) {
 	try {
@@ -18,10 +19,10 @@ export async function POST(req: Request) {
 			tracks,
 			playlistName,
 			description,
-			userId,
 			guestCredentials,
 			replacePlaylistId,
 		} = await req.json();
+		const userId = getSessionUserId(req);
 
 		const resolvedProvider = isProviderName(provider) ? provider : 'spotify';
 		const musicProvider = getProvider(resolvedProvider);
@@ -32,27 +33,33 @@ export async function POST(req: Request) {
 
 		let playlistInfo: ProviderPlaylist | null = null;
 		let replacedExisting = false;
+		let replaceAccountFailed = false;
 
 		if (
 			resolvedProvider === 'spotify' &&
 			typeof replacePlaylistId === 'string' &&
 			replacePlaylistId.trim()
 		) {
-			playlistInfo = await replaceSpotifyPlaylist(
+			const replaced = await replaceSpotifyPlaylist(
 				replacePlaylistId.trim(),
 				playlistName,
 				description,
 				tracks,
 				authCtx,
 			);
-			if (playlistInfo) replacedExisting = true;
+			if (replaced.status === 'replaced') {
+				playlistInfo = replaced.playlist;
+				replacedExisting = true;
+			}
+			replaceAccountFailed = replaced.status === 'userAccountFailed';
 		}
 
 		if (!playlistInfo) {
+			const createCtx: ProviderAuthCtx = replaceAccountFailed ? {} : authCtx;
 			const created = await musicProvider.createPlaylist(
 				playlistName,
 				description,
-				authCtx,
+				createCtx,
 			);
 
 			if ('isError' in created) {
@@ -70,9 +77,11 @@ export async function POST(req: Request) {
 			await musicProvider.addTracksToPlaylist(
 				tracks,
 				created.externalId,
-				authCtx,
+				createCtx,
 			);
-			playlistInfo = created;
+			playlistInfo = replaceAccountFailed
+				? { ...created, ownedByUser: false, userAccountFailed: true }
+				: created;
 		}
 
 		if (userId) {

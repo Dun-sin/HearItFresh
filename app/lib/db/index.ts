@@ -203,7 +203,7 @@ export async function getUserHistory(
 				errorMessage: true,
 				retryCount: true,
 				event: true,
-			} as any,
+			},
 		});
 
 		const playlistsBySource = generatedPlaylists.reduce((acc, playlist) => {
@@ -214,9 +214,9 @@ export async function getUserHistory(
 				playlistId: playlist.playlistId,
 				playlistName: playlist.playlistName,
 				playlistLink: playlist.playlistLink,
-				provider: (playlist as any).provider,
-				ownedByUser: Boolean((playlist as any).ownedByUser),
-				replacedAt: (playlist as any).replacedAt ?? null,
+				provider: playlist.provider,
+				ownedByUser: playlist.ownedByUser,
+				replacedAt: playlist.replacedAt,
 				completedAt: playlist.completedAt,
 				createdAt: playlist.createdAt,
 				status: playlist.status,
@@ -767,7 +767,7 @@ export async function removeConnection(userId: string, provider: ProviderName) {
 export async function findLastOwnedSpotifyPlaylistId(
 	userId: string,
 ): Promise<string | null> {
-	const record = await (prisma.generatedPlaylist.findFirst as any)({
+	const record = await prisma.generatedPlaylist.findFirst({
 		where: {
 			userId,
 			provider: 'spotify',
@@ -786,7 +786,7 @@ export async function markSpotifyPlaylistReplaced(
 	playlistId: string,
 	excludeGeneratedPlaylistId?: string | null,
 ): Promise<void> {
-	await (prisma.generatedPlaylist.updateMany as any)({
+	await prisma.generatedPlaylist.updateMany({
 		where: {
 			userId,
 			provider: 'spotify',

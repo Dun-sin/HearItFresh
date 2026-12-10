@@ -417,8 +417,10 @@ export async function getOwnedPlaylistSummary(
 			totalTracks:
 				typeof body.tracks?.total === 'number' ? body.tracks.total : null,
 		};
-	} catch {
-		return null;
+	} catch (err) {
+		const status = spotifyErrors.status(err);
+		if (status === 403 || status === 404) return null;
+		throw err;
 	}
 }
 

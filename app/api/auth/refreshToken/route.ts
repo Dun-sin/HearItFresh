@@ -2,6 +2,7 @@ import axios, { AxiosError } from 'axios';
 
 import { NextResponse } from 'next/server';
 import { decrypt, encrypt } from '@/app/lib/utils';
+import { clearSessionCookie, setSessionCookie } from '@/app/lib/session';
 
 const client_id = process.env.GOOGLE_CLIENT_ID;
 const client_secret = process.env.GOOGLE_CLIENT_SECRET;
@@ -71,18 +72,21 @@ export async function POST(req: Request) {
 		const encryptedRefresh = refresh_token
 			? encrypt(refresh_token)
 			: encryptedRefreshToken;
-		return NextResponse.json(
+		const result = NextResponse.json(
 			{ expires_in, refresh_token: encryptedRefresh, access_token, user },
 			{ status: 200 },
 		);
+		return user ? setSessionCookie(result, user.user_id) : result;
 	} catch (error) {
 		console.error('Google refresh token exchange failed');
 		const axiosErr = error as AxiosError | any;
 		if (axiosErr?.response?.data) {
 			console.error('Google response:', axiosErr.response.data);
-			return NextResponse.json(
-				{ google_error: axiosErr.response.data },
-				{ status: 400 },
+			return clearSessionCookie(
+				NextResponse.json(
+					{ google_error: axiosErr.response.data },
+					{ status: 400 },
+				),
 			);
 		}
 

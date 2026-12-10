@@ -142,7 +142,10 @@ describe('generatePlaylist Inngest function', () => {
 	});
 
 	it('replaces an existing Spotify playlist in-place and marks older runs as replaced', async () => {
-		mocks.replaceSpotifyPlaylist.mockResolvedValueOnce(userPlaylist);
+		mocks.replaceSpotifyPlaylist.mockResolvedValueOnce({
+			status: 'replaced',
+			playlist: userPlaylist,
+		});
 
 		const { result, ran } = run({ replacePlaylistId: 'user-pl' });
 
@@ -156,6 +159,26 @@ describe('generatePlaylist Inngest function', () => {
 		expect(ran).toContain('replace-playlist');
 		expect(ran).not.toContain('create-playlist');
 		expect(mocks.markSpotifyPlaylistReplaced).toHaveBeenCalledWith('u1', 'user-pl', 'g1');
+	});
+
+	it("creates on the app account and tells the user when replace finds their token rejected", async () => {
+		mocks.replaceSpotifyPlaylist.mockResolvedValueOnce({ status: 'userAccountFailed' });
+		mocks.spotify.createPlaylist.mockResolvedValueOnce(appPlaylist);
+
+		const { result } = run({ replacePlaylistId: 'user-pl' });
+
+		expect(await result).toMatchObject({
+			playlistId: 'app-pl',
+			ownedByUser: false,
+			userAccountFailed: true,
+		});
+		expect(mocks.spotify.createPlaylist).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.any(String),
+			{},
+		);
+		expect(mocks.spotify.addTracksToPlaylist).toHaveBeenCalledWith(tracks, 'app-pl', {});
+		expect(mocks.markSpotifyPlaylistReplaced).not.toHaveBeenCalled();
 	});
 
 	it("moves to the app account when the user's token dies before tracks are added", async () => {

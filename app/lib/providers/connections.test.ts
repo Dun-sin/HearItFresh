@@ -17,7 +17,7 @@ import {
 } from './connections';
 import { decrypt, encrypt } from '../utils';
 
-const NOW = new Date('2026-10-23T12:00:00Z');
+const NOW = new Date();
 const inMinutes = (m: number) => new Date(NOW.getTime() + m * 60_000);
 const oauth = (overrides: Partial<ProviderOAuth> = {}): ProviderOAuth => ({
 	provider: 'spotify',

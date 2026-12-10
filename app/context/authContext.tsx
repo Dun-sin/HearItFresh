@@ -132,6 +132,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 		setAccessTokenState(null);
 		clearGuestCredentials();
 		localStorage.clear();
+		axios.post('/api/auth/logout').catch((error) => {
+			console.error('Failed to clear the server session', error);
+		});
 	};
 
 	const logIn = () => {

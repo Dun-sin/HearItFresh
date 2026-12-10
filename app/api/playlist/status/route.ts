@@ -8,6 +8,7 @@ import {
 } from '@/app/lib/inngest';
 import { isUserFacingError } from '@/app/lib/userFacingErrors';
 import { formatPlaylistOutput } from '@/app/lib/helpers';
+import { getSessionUserId } from '@/app/lib/session';
 
 const userFacingError = (status: string | null, raw: InngestRun) => {
 	if (status !== 'Failed') return undefined;
@@ -17,7 +18,7 @@ const userFacingError = (status: string | null, raw: InngestRun) => {
 
 export async function GET(req: Request) {
 	const { searchParams } = new URL(req.url);
-	const userId = searchParams.get('userId');
+	const userId = getSessionUserId(req);
 	const generatedPlaylistId = searchParams.get('generatedPlaylistId');
 	const eventId = searchParams.get('eventId');
 	const runId = searchParams.get('runId');
@@ -75,7 +76,7 @@ export async function GET(req: Request) {
 		where: { id: generatedPlaylistId },
 	});
 
-	if (!record) {
+	if (!record || !userId || record.userId !== userId) {
 		return Response.json(
 			{ error: 'Playlist record not found' },
 			{ status: 404 },

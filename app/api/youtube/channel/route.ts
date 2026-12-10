@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import { resolveYoutubeAccessToken } from '@/app/lib/providers/youtube/auth';
 import { hasYoutubeChannel } from '@/app/lib/providers/youtube/client';
+import { getSessionUserId } from '@/app/lib/session';
 
 export async function POST(req: Request) {
-	const { userId, guestCredentials } = await req.json();
+	const { guestCredentials } = await req.json();
+	const userId = getSessionUserId(req);
 
 	if (!userId && !guestCredentials) {
 		return NextResponse.json(

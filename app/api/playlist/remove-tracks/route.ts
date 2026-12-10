@@ -1,16 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getProvider, isProviderName } from '@/app/lib/providers';
 import type { ProviderTrackRef } from '@/app/lib/providers/types';
+import { getSessionUserId } from '@/app/lib/session';
 
 export async function POST(req: Request) {
 	try {
-		const {
-			provider,
-			playlistId,
-			trackIds,
-			userId,
-			guestCredentials,
-		} = await req.json();
+		const { provider, playlistId, trackIds, guestCredentials } = await req.json();
+		const userId = getSessionUserId(req);
 
 		if (!playlistId || !Array.isArray(trackIds) || trackIds.length === 0) {
 			return NextResponse.json(

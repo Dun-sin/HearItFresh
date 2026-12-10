@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { decrypt, encrypt } from '../utils';
 import { requestOrigin } from '../requestOrigin';
+import { getSessionUserId } from '../session';
 import {
 	deleteConnection,
 	describeOAuthError,
@@ -36,11 +37,10 @@ const callbackUrl = (origin: string, oauth: ProviderOAuth) =>
 
 export const connectRoute = (provider: ProviderName) => async (req: Request) => {
 	const oauth = providerOAuth[provider];
-	const url = new URL(req.url);
 	const origin = requestOrigin(req);
 	const oauthOrigin = callbackOrigin(origin, oauth);
 	const state = signOAuthState(
-		url.searchParams.get('userId'),
+		getSessionUserId(req),
 		origin !== oauthOrigin ? origin : null,
 	);
 	return NextResponse.redirect(
@@ -120,7 +120,7 @@ export const callbackRoute = (provider: ProviderName) => async (req: Request) =>
 };
 
 export const statusRoute = (provider: ProviderName) => async (req: Request) => {
-	const userId = new URL(req.url).searchParams.get('userId');
+	const userId = getSessionUserId(req);
 	if (!userId) return NextResponse.json({ connected: false });
 
 	try {
@@ -143,14 +143,15 @@ export const disconnectRoute = (provider: ProviderName) => async (req: Request) 
 	}
 
 	const oauth = providerOAuth[provider];
+	const userId = getSessionUserId(req);
 	try {
-		if (body?.userId) {
-			await deleteConnection(oauth, body.userId);
+		if (userId) {
+			await deleteConnection(oauth, userId);
 		} else if (body?.guestRefreshToken) {
 			await revokeQuietly(oauth, decrypt(body.guestRefreshToken));
 		} else {
 			return NextResponse.json(
-				{ error: 'userId or guestRefreshToken is required' },
+				{ error: 'Sign in or provide guestRefreshToken' },
 				{ status: 400 },
 			);
 		}

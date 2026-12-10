@@ -15,6 +15,7 @@ vi.mock('../db', () => ({
 }));
 
 import { callbackRoute, connectRoute } from './connectionRoutes';
+import { SESSION_COOKIE, createSessionToken } from '../session';
 
 beforeEach(() => {
 	mocks.post.mockReset();
@@ -25,7 +26,7 @@ beforeEach(() => {
 describe('connectionRoutes', () => {
 	it('rewrites localhost to 127.0.0.1 for Spotify authorize redirect_uri', async () => {
 		const res = await connectRoute('spotify')(
-			new Request('http://localhost:3000/api/spotify/connect?userId=u1', {
+			new Request('http://localhost:3000/api/spotify/connect', {
 				headers: { host: 'localhost:3000' },
 			}),
 		);
@@ -39,7 +40,7 @@ describe('connectionRoutes', () => {
 
 	it('keeps non-localhost origins untouched for Spotify', async () => {
 		const res = await connectRoute('spotify')(
-			new Request('https://hearitfresh.com/api/spotify/connect?userId=u1', {
+			new Request('https://hearitfresh.com/api/spotify/connect', {
 				headers: { host: 'hearitfresh.com', 'x-forwarded-proto': 'https' },
 			}),
 		);
@@ -52,7 +53,7 @@ describe('connectionRoutes', () => {
 
 	it('keeps localhost for YouTube authorize redirect_uri', async () => {
 		const res = await connectRoute('youtube')(
-			new Request('http://localhost:3000/api/youtube/connect?userId=u1', {
+			new Request('http://localhost:3000/api/youtube/connect', {
 				headers: { host: 'localhost:3000' },
 			}),
 		);
@@ -65,8 +66,11 @@ describe('connectionRoutes', () => {
 
 	it('exchanges Spotify code with 127.0.0.1 and redirects back to the original localhost origin', async () => {
 		const connectRes = await connectRoute('spotify')(
-			new Request('http://localhost:3000/api/spotify/connect?userId=u1', {
-				headers: { host: 'localhost:3000' },
+			new Request('http://localhost:3000/api/spotify/connect', {
+				headers: {
+					host: 'localhost:3000',
+					cookie: `${SESSION_COOKIE}=${createSessionToken('u1')}`,
+				},
 			}),
 		);
 		const state = new URL(connectRes.headers.get('location')!).searchParams.get('state')!;
@@ -96,5 +100,31 @@ describe('connectionRoutes', () => {
 		expect(callbackRes.headers.get('location')).toBe(
 			'http://localhost:3000/?spotify=connected',
 		);
+		expect(mocks.saveConnection).toHaveBeenCalledWith(
+			expect.objectContaining({ userId: 'u1', providerAccountId: 'sp-user-1' }),
+		);
+	});
+
+	it('ignores a userId in the query and stores nothing without a session', async () => {
+		const connectRes = await connectRoute('spotify')(
+			new Request('https://hearitfresh.com/api/spotify/connect?userId=victim', {
+				headers: { host: 'hearitfresh.com', 'x-forwarded-proto': 'https' },
+			}),
+		);
+		const state = new URL(connectRes.headers.get('location')!).searchParams.get('state')!;
+		mocks.post.mockResolvedValue({
+			data: { access_token: 'a', refresh_token: 'r', expires_in: 3600 },
+		});
+		mocks.get.mockResolvedValue({ data: { id: 'attacker' } });
+
+		const callbackRes = await callbackRoute('spotify')(
+			new Request(
+				`https://hearitfresh.com/api/spotify/callback?code=abc&state=${encodeURIComponent(state)}`,
+				{ headers: { host: 'hearitfresh.com', 'x-forwarded-proto': 'https' } },
+			),
+		);
+
+		expect(mocks.saveConnection).not.toHaveBeenCalled();
+		expect(callbackRes.headers.get('location')).toContain('#at=');
 	});
 });

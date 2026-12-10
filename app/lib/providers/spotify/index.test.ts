@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 	getAllTracksInAPlaylist: vi.fn(),
 	getListeningTracks: vi.fn(),
 	getPlaylistOwnerId: vi.fn(),
+	getCurrentUserPlaylists: vi.fn(),
 	findLastOwnedSpotifyPlaylistId: vi.fn(),
 	getDummyApi: vi.fn(),
 	resolveSpotifyUserAuth: vi.fn(),
@@ -26,7 +27,7 @@ vi.mock('../../spotify', () => ({
 	getArtistDiscographyTracks: vi.fn(),
 	getPlaylistDetails: vi.fn(),
 	getAllTracksInAPlaylist: mocks.getAllTracksInAPlaylist,
-	getCurrentUserPlaylists: vi.fn(),
+	getCurrentUserPlaylists: mocks.getCurrentUserPlaylists,
 	getListeningTracks: mocks.getListeningTracks,
 	getPlaylistOwnerId: mocks.getPlaylistOwnerId,
 }));
@@ -221,6 +222,24 @@ describe('findLastOwnedSpotifyPlaylist & replaceSpotifyPlaylist', () => {
 		await expect(findLastOwnedSpotifyPlaylist({ userId: 'u1' })).resolves.toBeNull();
 	});
 
+	it('only offers playlists the app created, never one the user named similarly', async () => {
+		mocks.resolveSpotifyUserAuth.mockResolvedValue(connected);
+		mocks.findLastOwnedSpotifyPlaylistId.mockResolvedValue(null);
+		mocks.getCurrentUserPlaylists.mockResolvedValue([
+			{ id: 'mine', name: 'HearItFresh favourites', owner: { id: 'me' } },
+			{
+				id: 'app',
+				name: 'HearItFresh - Lyrics Inspired@hearitfresh.favour.dev',
+				owner: { id: 'me' },
+				tracks: { total: 40 },
+			},
+		]);
+
+		await expect(findLastOwnedSpotifyPlaylist({ userId: 'u1' })).resolves.toMatchObject({
+			id: 'app',
+		});
+	});
+
 	it('replaces tracks in-place when the user still owns the playlist', async () => {
 		mocks.resolveSpotifyUserAuth.mockResolvedValue(connected);
 		mocks.getOwnedPlaylistSummary.mockResolvedValue({
@@ -243,11 +262,37 @@ describe('findLastOwnedSpotifyPlaylist & replaceSpotifyPlaylist', () => {
 			userApi,
 		);
 		expect(result).toEqual({
-			provider: 'spotify',
-			externalId: 'pl1',
-			link: 'https://open.spotify.com/playlist/pl1',
-			name: 'New Mix',
-			ownedByUser: true,
+			status: 'replaced',
+			playlist: {
+				provider: 'spotify',
+				externalId: 'pl1',
+				link: 'https://open.spotify.com/playlist/pl1',
+				name: 'New Mix',
+				ownedByUser: true,
+			},
 		});
+	});
+
+	it('reports a rejected token as an account failure and drops the connection', async () => {
+		mocks.resolveSpotifyUserAuth.mockResolvedValue(connected);
+		mocks.getOwnedPlaylistSummary.mockRejectedValue({ statusCode: 401 });
+
+		const result = await replaceSpotifyPlaylist('pl1', 'New Mix', 'desc', tracks, {
+			userId: 'u1',
+		});
+
+		expect(result).toEqual({ status: 'userAccountFailed' });
+		expect(mocks.dropSpotifyConnection).toHaveBeenCalledWith({ userId: 'u1' });
+		expect(mocks.replaceTracksInPlayList).not.toHaveBeenCalled();
+	});
+
+	it('lets a rate limit fail the step instead of quietly creating a duplicate', async () => {
+		mocks.resolveSpotifyUserAuth.mockResolvedValue(connected);
+		mocks.getOwnedPlaylistSummary.mockRejectedValue({ statusCode: 429 });
+
+		await expect(
+			replaceSpotifyPlaylist('pl1', 'New Mix', 'desc', tracks, { userId: 'u1' }),
+		).rejects.toEqual({ statusCode: 429 });
+		expect(mocks.dropSpotifyConnection).not.toHaveBeenCalled();
 	});
 });

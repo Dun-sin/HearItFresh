@@ -16,16 +16,20 @@ vi.mock('@/app/lib/inngest', async (importOriginal) => ({
 }));
 
 import { POST } from './route';
+import { SESSION_COOKIE, createSessionToken } from '@/app/lib/session';
+
+const NOW = new Date();
 
 const post = (body: unknown) =>
 	POST(new Request('http://localhost/api/playlist/reconcile', {
 		method: 'POST',
 		body: JSON.stringify(body),
+		headers: { cookie: `${SESSION_COOKIE}=${createSessionToken('u1')}` },
 	}));
 
 beforeEach(() => {
 	vi.useFakeTimers();
-	vi.setSystemTime(new Date('2026-10-23T12:00:00Z'));
+	vi.setSystemTime(NOW);
 	mocks.update.mockResolvedValue({});
 });
 
@@ -34,10 +38,11 @@ describe('POST /api/playlist/reconcile', () => {
 		mocks.findMany.mockResolvedValue([{ id: 'g1', inngestRunId: 'r1' }]);
 		mocks.getInngestRunStatus.mockResolvedValue({ runId: 'r1', rootSpan: { status: 'Running' } });
 
-		expect(await (await post({ userId: 'u1' })).json()).toEqual({
+		expect(await (await post({ userId: 'victim' })).json()).toEqual({
 			status: 'Running',
 			active: { generatedPlaylistId: 'g1', status: 'Running' },
 		});
+		expect(mocks.findMany.mock.calls[0][0].where).toEqual({ userId: 'u1', status: 'pending' });
 	});
 
 	it('saves a completed playlist the client missed', async () => {
@@ -45,7 +50,7 @@ describe('POST /api/playlist/reconcile', () => {
 		mocks.findMany.mockResolvedValue([{ id: 'g1', inngestRunId: 'r1' }]);
 		mocks.getInngestRunStatus.mockResolvedValue({ runId: 'r1', rootSpan: { status: 'Completed', output } });
 
-		expect(await (await post({ userId: 'u1' })).json()).toEqual({
+		expect(await (await post({})).json()).toEqual({
 			updated: [{ generatedPlaylistId: 'g1', status: 'Completed', output }],
 		});
 		expect(mocks.update).toHaveBeenCalledWith({
@@ -56,7 +61,7 @@ describe('POST /api/playlist/reconcile', () => {
 				playlistId: 'pl1',
 				status: 'completed',
 				errorMessage: null,
-				completedAt: new Date('2026-10-23T12:00:00Z'),
+				completedAt: NOW,
 			},
 		});
 	});
@@ -67,7 +72,7 @@ describe('POST /api/playlist/reconcile', () => {
 			runId: 'r1',
 			rootSpan: { status: 'Failed', error: { message: 'Too few songs' } },
 		});
-		await post({ userId: 'u1' });
+		await post({});
 		expect(mocks.update).toHaveBeenCalledWith({
 			where: { id: 'g1' },
 			data: { status: 'failed', errorMessage: 'Too few songs' },

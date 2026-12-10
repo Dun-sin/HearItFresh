@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getProvider, isProviderName } from '@/app/lib/providers';
 import type { ProviderAuthCtx, ProviderTrack } from '@/app/lib/providers/types';
 import { titleKey } from '@/app/lib/songKey';
+import { getSessionUserId } from '@/app/lib/session';
 
 const getSpotifyStatusCode = (err: any) =>
 	err?.statusCode ?? err?.status ?? err?.response?.status ?? 500;
@@ -25,12 +26,8 @@ function deduplicatePlaylistTracks(tracks: ProviderTrack[]): ProviderTrack[] {
 
 export async function POST(req: Request) {
 	try {
-		const {
-			playlistId,
-			provider,
-			userId,
-			guestCredentials,
-		} = await req.json();
+		const { playlistId, provider, guestCredentials } = await req.json();
+		const userId = getSessionUserId(req);
 
 		if (!playlistId) {
 			return NextResponse.json(

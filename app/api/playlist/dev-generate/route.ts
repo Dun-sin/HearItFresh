@@ -5,6 +5,7 @@ import {
 } from '@/app/lib/generatePlaylist';
 import { validateGenerationRequest } from '@/app/lib/generatePlaylist/validate';
 import { isProviderName } from '@/app/lib/providers';
+import { getSessionUserId } from '@/app/lib/session';
 
 export async function POST(req: Request) {
   let body: any;
@@ -20,7 +21,8 @@ export async function POST(req: Request) {
   }
 
   const { seeds, options, artist } = request.value;
-  const { userId, provider, guestCredentials } = body;
+  const { provider, guestCredentials } = body;
+  const userId = getSessionUserId(req) ?? undefined;
 
   const resolvedProvider = isProviderName(provider) ? provider : 'spotify';
 

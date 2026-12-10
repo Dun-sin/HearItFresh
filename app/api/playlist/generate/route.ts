@@ -2,6 +2,7 @@ import { inngest } from '@/app/inngest/client';
 import prisma from '@/app/lib/prisma';
 import { isProviderName } from '@/app/lib/providers';
 import { validateGenerationRequest } from '@/app/lib/generatePlaylist/validate';
+import { getSessionUserId } from '@/app/lib/session';
 
 export async function POST(req: Request) {
 	let body: any;
@@ -19,8 +20,8 @@ export async function POST(req: Request) {
 	const { seeds, options } = request.value;
 	const artistId = request.value.artist?.id;
 	const artistName = request.value.artist?.name;
+	const userId = getSessionUserId(req);
 	const {
-		userId,
 		sourcePlaylistId,
 		artistImage,
 		provider,

@@ -5,6 +5,7 @@ import {
 	getInngestEventRuns,
 	normalizeRun,
 } from '@/app/lib/inngest';
+import { getSessionUserId } from '@/app/lib/session';
 
 type ReconcileResponse = {
 	status?:
@@ -27,10 +28,11 @@ type ReconcileResponse = {
 };
 
 export async function POST(req: Request) {
-	const { userId, generatedPlaylistId } = await req.json();
+	const { generatedPlaylistId } = await req.json();
+	const userId = getSessionUserId(req);
 
 	if (!userId) {
-		return Response.json({ error: 'userId is required' }, { status: 400 });
+		return Response.json({ error: 'Not signed in' }, { status: 401 });
 	}
 
 	const whereClause = generatedPlaylistId

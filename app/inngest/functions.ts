@@ -8,7 +8,11 @@ import {
 	isAuthRejection,
 	replaceSpotifyPlaylist,
 } from '../lib/providers/spotify';
-import type { ProviderAuthCtx, ProviderName } from '../lib/providers/types';
+import type {
+	ProviderAuthCtx,
+	ProviderName,
+	ProviderPlaylist,
+} from '../lib/providers/types';
 import { NonRetriableError, RetryAfterError } from 'inngest';
 import { inngest } from './client';
 import prisma from '../lib/prisma';
@@ -123,11 +127,9 @@ export const generatePlaylist = inngest.createFunction(
 			: 'Created by HearItFresh';
 
 		let replacedExisting = false;
-		let playlistInfo: Awaited<ReturnType<ReturnType<typeof getProvider>['createPlaylist']>> extends infer R
-			? Exclude<R, { isError: true; err: unknown }>
-			: never;
+		let playlistInfo: ProviderPlaylist;
 
-		const replacedPlaylist =
+		const replaceResult =
 			provider === 'spotify' &&
 			typeof replacePlaylistId === 'string' &&
 			replacePlaylistId.trim()
@@ -142,10 +144,13 @@ export const generatePlaylist = inngest.createFunction(
 					)
 				: null;
 
-		if (replacedPlaylist) {
-			playlistInfo = replacedPlaylist;
+		if (replaceResult?.status === 'replaced') {
+			playlistInfo = replaceResult.playlist;
 			replacedExisting = true;
 		} else {
+			const replaceAccountFailed = replaceResult?.status === 'userAccountFailed';
+			const createCtx: ProviderAuthCtx = replaceAccountFailed ? {} : authCtx;
+
 			const createdPlaylist = await step.run('create-playlist', async () => {
 				// Each provider's own createPlaylist/addTracksToPlaylist already
 				// authenticates itself (see spotifyProvider/youtubeProvider) — an
@@ -153,10 +158,12 @@ export const generatePlaylist = inngest.createFunction(
 				const created = await getProvider(provider).createPlaylist(
 					playlistName,
 					playlistDescription,
-					authCtx,
+					createCtx,
 				);
 				if ('isError' in created) throwPlaylistCreationError(created.err);
-				return created;
+				return replaceAccountFailed
+					? { ...created, ownedByUser: false, userAccountFailed: true }
+					: created;
 			});
 
 			playlistInfo = createdPlaylist;
@@ -167,7 +174,7 @@ export const generatePlaylist = inngest.createFunction(
 						await getProvider(provider).addTracksToPlaylist(
 							result.tracks,
 							createdPlaylist.externalId,
-							authCtx,
+							createCtx,
 						);
 					} catch (err) {
 						if (
