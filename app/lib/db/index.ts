@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { SpotifyTrack, HistoryKind } from '@/app/types';
 import type { ProviderName } from '../providers/types';
 import { compareGeneratedPlaylists, interleaveBySeed } from '../utils';
+import { isListeningSourceId, LISTENING_SOURCE_NAME } from '../helpers';
 import prisma from '../prisma';
 import { Song } from '../../generated/prisma';
 import { getProvider, isProviderName } from '../providers';
@@ -247,6 +248,7 @@ export async function getUserHistory(
 
 		const sourcePlaylistDetails = await Promise.all(
 			sourcePlaylistIds.map(async (id) => {
+				if (isListeningSourceId(id)) return [id, null] as const;
 				try {
 					const details = await getProvider(
 						sourceProviderById.get(id) ?? 'spotify',
@@ -297,7 +299,9 @@ export async function getUserHistory(
 					sourcePlaylist: {
 						...(entry.sourcePlaylist ?? {
 							id: sourcePlaylistId,
-							name: entry.text,
+							name: isListeningSourceId(sourcePlaylistId)
+								? LISTENING_SOURCE_NAME
+								: entry.text,
 						}),
 						provider: sourceProviderById.get(sourcePlaylistId) ?? 'spotify',
 						...(sourcePlaylistDetails?.imageUrl

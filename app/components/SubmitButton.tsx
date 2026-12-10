@@ -7,6 +7,9 @@ import {
 	isSpotifyPlaylistPermissionError,
 	detectPlaylistProvider,
 	extractYoutubePlaylistId,
+	LISTENING_SOURCE_ID,
+	LISTENING_SOURCE_NAME,
+	isListeningSourceId,
 } from '@/app/lib/helpers';
 import {
 	isUserFacingError,
@@ -635,7 +638,9 @@ const SubmitButton = () => {
 					? provider === 'youtube'
 						? extractYoutubePlaylistId(rawLink)
 						: extractPlaylistId(rawLink)
-					: undefined;
+					: provider === 'spotify' && extractedSongs.length > 0
+						? LISTENING_SOURCE_ID
+						: undefined;
 
 				const payload = {
 					seeds: selectedSongsData,
@@ -663,7 +668,18 @@ const SubmitButton = () => {
 					'/api/playlist/generate',
 					payload,
 				);
-				if (sourcePlaylistId) await addHistoryToDB(sourcePlaylistId);
+				if (sourcePlaylistId) {
+					await addHistoryToDB(
+						sourcePlaylistId,
+						isListeningSourceId(sourcePlaylistId)
+							? {
+									id: LISTENING_SOURCE_ID,
+									name: LISTENING_SOURCE_NAME,
+									provider: 'spotify',
+								}
+							: undefined,
+					);
+				}
 				console.log('[handleSeedPlaylistGeneration] Starting polling...');
 				const { generatedPlaylistId, eventId, mode } = generateData;
 				console.log(

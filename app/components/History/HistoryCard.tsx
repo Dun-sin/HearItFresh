@@ -1,4 +1,8 @@
 import { formatRelativeTime } from '@/app/lib/utils';
+import {
+	isListeningSourceId,
+	LISTENING_SOURCE_NAME,
+} from '@/app/lib/helpers';
 
 import DeleteButton from './DeleteButton';
 import ScrollFade from '../ScrollFade';
@@ -37,7 +41,10 @@ const HistoryCard = ({
 	const { reuseSeeds, startFromPlaylist, isReuseDisabled } = useReuseSeeds();
 	const [isExpanded, setIsExpanded] = useState(false);
 	const playlistId = sourcePlaylist?.id ?? text;
-	const playlistName = sourcePlaylist?.name ?? text;
+	const isListening = isListeningSourceId(playlistId);
+	const playlistName = isListening
+		? (sourcePlaylist?.name ?? LISTENING_SOURCE_NAME)
+		: (sourcePlaylist?.name ?? text);
 	const playlistArt =
 		sourcePlaylist?.imageUrl ?? fallbackPlaylistArtwork(playlistName);
 	const playlistTrackCount = sourcePlaylist?.totalTracks;
@@ -62,12 +69,21 @@ const HistoryCard = ({
 						hasGeneratedPlaylists ? 'cursor-pointer' : 'cursor-default'
 					}`}>
 					<div className='relative shrink-0'>
-						<img
-							src={playlistArt}
-							alt={playlistName}
-							loading='lazy'
-							className='h-12 w-12 rounded-[12px] object-cover bg-canvas'
-						/>
+						{isListening ? (
+							<div className='flex h-12 w-12 items-center justify-center rounded-[12px] bg-brand/15 text-brand'>
+								<Icon
+									icon='material-symbols:headphones-rounded'
+									className='h-6 w-6'
+								/>
+							</div>
+						) : (
+							<img
+								src={playlistArt}
+								alt={playlistName}
+								loading='lazy'
+								className='h-12 w-12 rounded-[12px] object-cover bg-canvas'
+							/>
+						)}
 						{sourceProvider && (
 							<span
 								title={

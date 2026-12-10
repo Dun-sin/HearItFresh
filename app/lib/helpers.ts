@@ -19,6 +19,11 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 
 import { shuffle, sleep } from './utils';
 
+export const LISTENING_SOURCE_ID = 'spotify:listening';
+export const LISTENING_SOURCE_NAME = 'From your Spotify listening';
+export const isListeningSourceId = (id?: string | null): boolean =>
+	id === LISTENING_SOURCE_ID;
+
 /**
  * A single artist to fetch albums for: either a raw Last.fm name (popular
  * path, which never needed a Spotify lookup) or a Spotify-resolved artist

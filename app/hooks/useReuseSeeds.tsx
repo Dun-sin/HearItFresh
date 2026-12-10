@@ -3,6 +3,7 @@ import {
 	addYoutubePlaylistFullLinkFromID,
 	formatPlaylistTracks,
 	getPlaylistTracks,
+	isListeningSourceId,
 	isSpotifyPlaylistPermissionError,
 } from '../lib/helpers';
 import { SPOTIFY_PUBLIC_PLAYLIST_ERROR } from '../lib/userFacingErrors';
@@ -42,7 +43,8 @@ const useReuseSeeds = () => {
 		useGeneralState();
 	const { user } = useAuth();
 	const { setSelectedArtist } = useOptions();
-	const { spotifyPlaylist, setPlaylistLink, setSeedSource } = useInput();
+	const { spotifyPlaylist, setPlaylistLink, setSeedSource, requestSeeds } =
+		useInput();
 	const { setExtractedSongs, selectSeeds } = useSeedSongs();
 	const { ensureYoutubeChannel } = useYoutubeChannel();
 
@@ -116,6 +118,15 @@ const useReuseSeeds = () => {
 	) => {
 		if (isReuseDisabled) return;
 
+		if (isListeningSourceId(sourcePlaylistId)) {
+			setSeedSource('listening');
+			setPlaylistLink('');
+			setErrorMessages({ ...errorMessages, notCorrectSpotifyLink: false });
+			setProvider('spotify');
+			requestSeeds({ kind: 'listening' });
+			return;
+		}
+
 		if (provider === 'youtube' && !(await ensureYoutubeChannel())) return;
 
 		applySourcePlaylist(sourcePlaylistId, provider);
@@ -137,6 +148,22 @@ const useReuseSeeds = () => {
 
 		const seedSongs = toSongDetails(seeds);
 		if (seedSongs.length === 0) return;
+
+		if (isListeningSourceId(sourcePlaylistId)) {
+			setSeedSource('listening');
+			setPlaylistLink('');
+			setErrorMessages({ ...errorMessages, notCorrectSpotifyLink: false });
+			setProvider('spotify');
+			const seedIds = seedSongs.map((song) => song.id);
+			const seedRoles = Object.fromEntries(
+				seeds.flatMap((seed) =>
+					seed.id && isSeedRole(seed.role) ? [[seed.id, seed.role]] : [],
+				),
+			);
+			setExtractedSongs(seedSongs);
+			selectSeeds(seedIds, seedRoles);
+			return;
+		}
 
 		if (provider === 'youtube' && !(await ensureYoutubeChannel())) return;
 
