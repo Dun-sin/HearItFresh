@@ -18,8 +18,6 @@ Deploy steps:
      (and AUDIO_EMBEDDING_TOKEN if you created the secret).
 """
 
-from __future__ import annotations
-
 import os
 import subprocess
 import tempfile
