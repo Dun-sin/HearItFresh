@@ -1,3 +1,10 @@
+# [1.63.0](https://github.com/Dun-sin/HearItFresh/compare/v1.62.0...v1.63.0) (2026-12-09)
+
+
+### Features
+
+* **pool:** increase artist pool for more strict filters ([442abcf](https://github.com/Dun-sin/HearItFresh/commit/442abcfe694047995b2b66ce13ff69497ef48cba))
+
 # [1.62.0](https://github.com/Dun-sin/HearItFresh/compare/v1.61.0...v1.62.0) (2026-12-09)
 
 
