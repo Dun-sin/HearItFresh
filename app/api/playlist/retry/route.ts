@@ -4,9 +4,15 @@ import {
 	getInngestRunStatus,
 	isRunActive,
 } from '@/app/lib/inngest';
+import { getSessionUserId } from '@/app/lib/session';
 
 export async function POST(req: Request) {
 	const { generatedPlaylistId } = await req.json();
+	const userId = getSessionUserId(req);
+
+	if (!userId) {
+		return Response.json({ error: 'Not signed in' }, { status: 401 });
+	}
 
 	if (!generatedPlaylistId) {
 		return Response.json(
@@ -19,7 +25,7 @@ export async function POST(req: Request) {
 		where: { id: generatedPlaylistId },
 	});
 
-	if (!record || record.status === 'completed') {
+	if (!record || record.userId !== userId || record.status === 'completed') {
 		return Response.json(
 			{ error: 'Invalid or completed playlist record' },
 			{ status: 400 },

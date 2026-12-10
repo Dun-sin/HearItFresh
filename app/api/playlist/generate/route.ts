@@ -2,6 +2,7 @@ import { inngest } from '@/app/inngest/client';
 import prisma from '@/app/lib/prisma';
 import { isProviderName } from '@/app/lib/providers';
 import { validateGenerationRequest } from '@/app/lib/generatePlaylist/validate';
+import { getSessionUserId } from '@/app/lib/session';
 
 export async function POST(req: Request) {
 	let body: any;
@@ -19,16 +20,23 @@ export async function POST(req: Request) {
 	const { seeds, options } = request.value;
 	const artistId = request.value.artist?.id;
 	const artistName = request.value.artist?.name;
+	const userId = getSessionUserId(req);
 	const {
-		userId,
 		sourcePlaylistId,
 		artistImage,
 		provider,
-		youtubeGuestCredentials,
+		guestCredentials,
 		cancellationId,
+		replacePlaylistId,
 	} = body;
 
 	const resolvedProvider = isProviderName(provider) ? provider : 'spotify';
+	const resolvedReplacePlaylistId =
+		resolvedProvider === 'spotify' &&
+		typeof replacePlaylistId === 'string' &&
+		replacePlaylistId.trim()
+			? replacePlaylistId.trim()
+			: undefined;
 
 	const isGuest = !userId;
 
@@ -46,8 +54,9 @@ export async function POST(req: Request) {
 				provider: resolvedProvider,
 				generatedPlaylistId: null,
 				persistResult: false,
-				youtubeGuestCredentials,
+				guestCredentials,
 				cancellationId,
+				replacePlaylistId: resolvedReplacePlaylistId,
 			},
 		});
 
@@ -91,6 +100,7 @@ export async function POST(req: Request) {
 			generatedPlaylistId: dbRecord.id,
 			persistResult: true,
 			cancellationId,
+			replacePlaylistId: resolvedReplacePlaylistId,
 		};
 		const { ids } = await inngest.send({
 			name: 'playlist/generate',

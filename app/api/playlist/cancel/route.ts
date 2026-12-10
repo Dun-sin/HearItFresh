@@ -1,5 +1,6 @@
 import { inngest } from '@/app/inngest/client';
 import prisma from '@/app/lib/prisma';
+import { getSessionUserId } from '@/app/lib/session';
 
 export async function POST(req: Request) {
 	const { cancellationId, generatedPlaylistId } = await req.json();
@@ -21,10 +22,11 @@ export async function POST(req: Request) {
 		return Response.json({ error: 'Failed to cancel run' }, { status: 500 });
 	}
 
-	if (generatedPlaylistId) {
+	const userId = getSessionUserId(req);
+	if (generatedPlaylistId && userId) {
 		try {
-			await prisma.generatedPlaylist.update({
-				where: { id: generatedPlaylistId },
+			await prisma.generatedPlaylist.updateMany({
+				where: { id: generatedPlaylistId, userId },
 				data: { status: 'cancelled', errorMessage: 'Generation was cancelled' },
 			});
 		} catch (error) {

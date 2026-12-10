@@ -10,7 +10,7 @@ import {
 	formatApiError,
 	DB_SIMILAR_SONGS_LIMIT,
 } from '../utils';
-import { YOUTUBE_QUOTA_EXHAUSTED_ERROR } from '../helpers';
+import { YOUTUBE_QUOTA_EXHAUSTED_ERROR } from '../userFacingErrors';
 import { isAlternateVersion, titleKey } from '../songKey';
 import { inYearRange, hasYearRange, type YearRange } from '../releaseYear/range';
 import { earliestReleaseYears, recordCandidateYears } from '../releaseYear/persist';

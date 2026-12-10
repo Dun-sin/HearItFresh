@@ -60,6 +60,8 @@ export type GeneratedPlaylistHistory = {
 	playlistName: string | null;
 	playlistLink: string | null;
 	provider?: string | null;
+	ownedByUser?: boolean;
+	replacedAt?: Date | null;
 	completedAt: Date | null;
 	createdAt: Date;
 	status?: string;
@@ -77,6 +79,15 @@ export type SeedTrackHistory = {
 	album?: string;
 	image?: string;
 };
+
+async function getStoredHistory(userId: string): Promise<HistoryEntry[]> {
+	const user = await prisma.user.findUnique({ where: { userId } });
+	return (user?.history as unknown as HistoryEntry[] | null) ?? [];
+}
+
+// kind and generatedPlaylists are derived on read; writing them back would copy every generation into the user row
+const toStoredEntry = ({ kind, generatedPlaylists, ...entry }: HistoryEntry) =>
+	entry;
 
 export async function addUserHistory(
 	userId: string,
@@ -101,40 +112,27 @@ export async function addUserHistory(
 				: {}),
 		};
 
-		const result = await getUserHistory(userId);
+		const currentHistory = (await getStoredHistory(userId)).map(toStoredEntry);
 
-		let currentHistory: HistoryEntry[] = result ? result : [];
-
-		const artistExists = currentHistory.find(
+		const artistExists = currentHistory.some(
 			(entry: HistoryEntry) => entry.text === entryText,
 		);
 
-		if (artistExists) {
-			const updatedHistory = currentHistory.map((entry: HistoryEntry) =>
-				entry.text === entryText
-					? { ...entry, ...newObject, lastUsed: lastUsedString }
-					: entry,
-			);
+		const updatedHistory = artistExists
+			? currentHistory.map((entry: HistoryEntry) =>
+					entry.text === entryText
+						? { ...entry, ...newObject, lastUsed: lastUsedString }
+						: entry,
+				)
+			: [...currentHistory, newObject];
 
-			await prisma.user.update({
-				where: { userId },
-				data: {
-					history: updatedHistory,
-				},
-			});
-		} else {
-			currentHistory = [...currentHistory, newObject];
-			await prisma.user.update({
-				where: { userId },
-				data: { history: currentHistory },
-			});
-		}
+		await prisma.user.update({
+			where: { userId },
+			data: { history: updatedHistory },
+		});
 
-		// Fetch the updated history from the database
 		const updatedResult = await getUserHistory(userId);
-		const updatedHistory: HistoryEntry[] = updatedResult ? updatedResult : [];
-
-		return { message: 'success', history: updatedHistory };
+		return { message: 'success', history: updatedResult ?? [] };
 	} catch (error) {
 		console.error('Error updating history:', error);
 		return { message: 'error', history: [] };
@@ -146,18 +144,13 @@ export async function removeUserHistory(
 	artistToRemove: string,
 ): Promise<string> {
 	try {
-		const userRecord = await prisma.user.findUnique({
-			where: { userId },
-			select: { history: true },
-		});
-		const currentHistory =
-			(userRecord?.history as unknown as HistoryEntry[]) ?? [];
-
-		const updatedHistory = currentHistory.filter(
-			(entry: HistoryEntry) =>
-				entry.text !== artistToRemove &&
-				entry.sourcePlaylist?.id !== artistToRemove,
-		);
+		const updatedHistory = (await getStoredHistory(userId))
+			.filter(
+				(entry: HistoryEntry) =>
+					entry.text !== artistToRemove &&
+					entry.sourcePlaylist?.id !== artistToRemove,
+			)
+			.map(toStoredEntry);
 
 		await prisma.user.update({
 			where: { userId },
@@ -176,10 +169,7 @@ export async function getUserHistory(
 	userId: string,
 ): Promise<HistoryEntry[] | null | undefined> {
 	try {
-		const history = (await prisma.user.findUnique({ where: { userId } }))
-			?.history;
-
-		const userHistory = (history as unknown as HistoryEntry[]) ?? [];
+		const userHistory = await getStoredHistory(userId);
 		const getSourcePlaylistId = (entry: HistoryEntry) =>
 			entry.sourcePlaylist?.id ??
 			(!entry.text.includes(',') ? entry.text : null);
@@ -204,6 +194,8 @@ export async function getUserHistory(
 				playlistName: true,
 				playlistLink: true,
 				provider: true,
+				ownedByUser: true,
+				replacedAt: true,
 				completedAt: true,
 				createdAt: true,
 				status: true,
@@ -211,7 +203,7 @@ export async function getUserHistory(
 				errorMessage: true,
 				retryCount: true,
 				event: true,
-			} as any,
+			},
 		});
 
 		const playlistsBySource = generatedPlaylists.reduce((acc, playlist) => {
@@ -222,7 +214,9 @@ export async function getUserHistory(
 				playlistId: playlist.playlistId,
 				playlistName: playlist.playlistName,
 				playlistLink: playlist.playlistLink,
-				provider: (playlist as any).provider,
+				provider: playlist.provider,
+				ownedByUser: playlist.ownedByUser,
+				replacedAt: playlist.replacedAt,
 				completedAt: playlist.completedAt,
 				createdAt: playlist.createdAt,
 				status: playlist.status,
@@ -727,34 +721,84 @@ export async function getUserGeneratedSongIds(
 	}
 }
 
-export async function findYoutubeConnection(userId: string) {
-	return prisma.youtubeConnection.findUnique({ where: { userId } });
+export async function findConnection(userId: string, provider: ProviderName) {
+	return prisma.providerConnection.findUnique({
+		where: { userId_provider: { userId, provider } },
+	});
 }
 
-export async function saveYoutubeConnection(params: {
+export async function saveConnection(params: {
 	userId: string;
+	provider: ProviderName;
+	providerAccountId?: string | null;
 	accessToken: string;
 	refreshToken: string;
 	expiresAt: Date;
 	scope?: string | null;
 }) {
-	const { userId, ...data } = params;
-	return prisma.youtubeConnection.upsert({
-		where: { userId },
-		create: { userId, ...data, scope: data.scope ?? null },
-		update: { ...data, scope: data.scope ?? null },
+	const { userId, provider, ...rest } = params;
+	const data = {
+		...rest,
+		providerAccountId: rest.providerAccountId ?? null,
+		scope: rest.scope ?? null,
+	};
+	return prisma.providerConnection.upsert({
+		where: { userId_provider: { userId, provider } },
+		create: { userId, provider, ...data },
+		update: data,
 	});
 }
 
-export async function updateYoutubeConnectionTokens(
+export async function updateConnectionTokens(
 	userId: string,
+	provider: ProviderName,
 	data: { accessToken: string; refreshToken: string; expiresAt: Date },
 ) {
-	return prisma.youtubeConnection.update({ where: { userId }, data });
+	return prisma.providerConnection.update({
+		where: { userId_provider: { userId, provider } },
+		data,
+	});
 }
 
-export async function removeYoutubeConnection(userId: string) {
-	await prisma.youtubeConnection.deleteMany({ where: { userId } });
+export async function removeConnection(userId: string, provider: ProviderName) {
+	await prisma.providerConnection.deleteMany({ where: { userId, provider } });
+}
+
+export async function findLastOwnedSpotifyPlaylistId(
+	userId: string,
+): Promise<string | null> {
+	const record = await prisma.generatedPlaylist.findFirst({
+		where: {
+			userId,
+			provider: 'spotify',
+			status: 'completed',
+			ownedByUser: true,
+			playlistId: { not: null },
+		},
+		orderBy: [{ completedAt: 'desc' }, { createdAt: 'desc' }],
+		select: { playlistId: true },
+	});
+	return record?.playlistId ?? null;
+}
+
+export async function markSpotifyPlaylistReplaced(
+	userId: string,
+	playlistId: string,
+	excludeGeneratedPlaylistId?: string | null,
+): Promise<void> {
+	await prisma.generatedPlaylist.updateMany({
+		where: {
+			userId,
+			provider: 'spotify',
+			playlistId,
+			status: 'completed',
+			replacedAt: null,
+			...(excludeGeneratedPlaylistId
+				? { id: { not: excludeGeneratedPlaylistId } }
+				: {}),
+		},
+		data: { replacedAt: new Date() },
+	});
 }
 
 export async function addGeneratedSongsForUser(

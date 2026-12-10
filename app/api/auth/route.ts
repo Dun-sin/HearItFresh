@@ -4,6 +4,8 @@ import { NextResponse } from "next/server";
 import { encrypt } from '@/app/lib/utils';
 import { getGoogleUser } from '@/app/lib/googleAuth';
 import prisma from '@/app/lib/prisma';
+import { requestOrigin } from '@/app/lib/requestOrigin';
+import { setSessionCookie } from '@/app/lib/session';
 
 const client_id = process.env.GOOGLE_CLIENT_ID;
 const client_secret = process.env.GOOGLE_CLIENT_SECRET;
@@ -12,8 +14,7 @@ export async function POST(req: Request) {
 	const res = await req.json();
 	const code = res.code;
 
-	const url = new URL(req.url);
-	const redirect_uri = `${url.origin}`;
+	const redirect_uri = requestOrigin(req);
 
 	// Log the incoming authorization code to help debugging (non-secret, short lived)
 	console.info('Received Google authorization code:', code);
@@ -67,7 +68,7 @@ export async function POST(req: Request) {
 			});
 		}
 
-		return NextResponse.json(
+		const result = NextResponse.json(
 			{
 				expires_in,
 				refresh_token: refresh_token ? encrypt(refresh_token) : undefined,
@@ -76,6 +77,7 @@ export async function POST(req: Request) {
 			},
 			{ status: 200 },
 		);
+		return user ? setSessionCookie(result, user.user_id) : result;
 	} catch (error) {
 		console.error('Google token exchange failed');
 		// If axios error, surface Google's error body for debugging

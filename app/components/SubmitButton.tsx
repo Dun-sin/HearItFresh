@@ -7,21 +7,31 @@ import {
 	isSpotifyPlaylistPermissionError,
 	detectPlaylistProvider,
 	extractYoutubePlaylistId,
-	SPOTIFY_PUBLIC_PLAYLIST_ERROR,
 } from '@/app/lib/helpers';
+import {
+	isUserFacingError,
+	SPOTIFY_NO_LISTENING_HISTORY_ERROR,
+	SPOTIFY_PUBLIC_PLAYLIST_ERROR,
+} from '@/app/lib/userFacingErrors';
+import useSeedSource from '@/app/hooks/useSeedSource';
 
 import React, { useRef, useState, useEffect } from 'react';
 import axios from 'axios';
 import SubmitButtionContainer from './SubmitButtonContainer';
 import ConnectYoutubePrompt from './ConnectYoutubePrompt';
+import ReplacePlaylistPrompt, {
+	type ReplacePlaylistDecision,
+} from './ReplacePlaylistPrompt';
 import ArtistModeGuide from './ArtistModeGuide';
+import type { LastOwnedSpotifyPlaylist } from '@/app/lib/providers/spotify';
 import {
 	addToUrl,
-	consumeYoutubeConnectRedirect,
+	connectUrl,
+	consumeConnectRedirect,
 	savePendingPlaylistLink,
 	takePendingPlaylistLink,
-	type YoutubeGuestCredentials,
 } from '@/app/lib/clientUtils';
+import type { GuestCredentialsMap } from '@/app/context/authContext';
 import { toast } from 'react-toastify';
 import { useAuth } from '@/app/context/authContext';
 import { useGeneralState } from '@/app/context/generalStateContext';
@@ -76,11 +86,21 @@ const SubmitButton = () => {
 		isGuest: isGuestSession,
 		isAuthHydrated,
 		continueAsGuest,
-		youtubeGuestCredentials,
-		setYoutubeGuestCredentials,
+		guestCredentials,
+		setGuestCredentials,
+		refreshConnection,
+		isProviderConnected,
 	} = useAuth();
 	const { setLoadingMessage } = useLoading();
-	const { spotifyPlaylist, hasPlaylistLink, setPlaylistLink } = useInput();
+	const {
+		playlistLink,
+		hasPlaylistLink,
+		setPlaylistLink,
+		setSeedSource,
+		seedRequest,
+		clearSeedRequest,
+	} = useInput();
+	const { source: seedSource } = useSeedSource();
 	const { setHistory } = useHistory();
 	const {
 		isNotPopularArtists,
@@ -93,6 +113,8 @@ const SubmitButton = () => {
 		paceMix,
 		soundMix,
 		yearRange,
+		playlistDelivery,
+		setPlaylistDelivery,
 	} = useOptions();
 
 	const {
@@ -142,13 +164,20 @@ const SubmitButton = () => {
 	const cancellationIdRef = useRef<string | null>(null);
 	const resumedFromStorageRef = useRef(false);
 	const restoredGuestResultRef = useRef(false);
-	const youtubeGuestCredentialsRef = useRef<YoutubeGuestCredentials | null>(
-		youtubeGuestCredentials,
-	);
-	youtubeGuestCredentialsRef.current = youtubeGuestCredentials;
+	// async flows outlive the render that started them, so read credentials through a ref
+	const guestCredentialsRef = useRef<GuestCredentialsMap>(guestCredentials);
+	guestCredentialsRef.current = guestCredentials;
+	const guestCredentialsFor = (target: ProviderName) =>
+		user?.user_id ? undefined : guestCredentialsRef.current[target];
 	const connectPromptResolveRef = useRef<((proceed: boolean) => void) | null>(
 		null,
 	);
+	const replacePromptResolveRef = useRef<
+		((decision: ReplacePlaylistDecision) => void) | null
+	>(null);
+	const [replacePromptPlaylist, setReplacePromptPlaylist] =
+		useState<LastOwnedSpotifyPlaylist | null>(null);
+	const seenListeningIdsRef = useRef<Set<string>>(new Set());
 
 	// Terminal state flags
 	const [failed, setFailed] = useState(false);
@@ -188,7 +217,7 @@ const SubmitButton = () => {
 	};
 
 	useEffect(() => {
-		const result = consumeYoutubeConnectRedirect();
+		const result = consumeConnectRedirect('youtube');
 		if (!result) return;
 
 		if (result.status !== 'connected') {
@@ -201,14 +230,20 @@ const SubmitButton = () => {
 		}
 
 		const pendingLink = takePendingPlaylistLink();
-		if (pendingLink) setPlaylistLink(pendingLink);
-
-		if (result.guestCredentials) {
-			youtubeGuestCredentialsRef.current = result.guestCredentials;
-			setYoutubeGuestCredentials(result.guestCredentials);
+		if (pendingLink) {
+			setSeedSource('link');
+			setPlaylistLink(pendingLink);
 		}
 
-		if (!result.hasChannel) {
+		if (result.guestCredentials) {
+			guestCredentialsRef.current = {
+				...guestCredentialsRef.current,
+				youtube: result.guestCredentials,
+			};
+			setGuestCredentials('youtube', result.guestCredentials);
+		}
+
+		if (result.params.get('channel') === 'none') {
 			openChannelPrompt();
 			return;
 		}
@@ -318,6 +353,7 @@ const SubmitButton = () => {
 					completed.output.name,
 					userId,
 					completed.output.summary,
+					completed.output,
 				);
 			}
 
@@ -524,6 +560,63 @@ const SubmitButton = () => {
 			return;
 		}
 
+		let replacePlaylistId: string | undefined;
+		if (
+			provider === 'spotify' &&
+			isProviderConnected('spotify') &&
+			playlistDelivery !== 'new'
+		) {
+			try {
+				setLoadingMessage('Checking your Spotify library...');
+				const candidatePlaylistId =
+					(user?.user_id
+						? localStorage.getItem('hearitfresh-last-spotify-playlist')
+						: sessionStorage.getItem(
+								'hearitfresh-guest-last-spotify-playlist',
+							)) ?? undefined;
+				const { data } = await axios.post('/api/spotify/last-playlist', {
+					userId: user?.user_id,
+					guestCredentials: guestCredentialsFor('spotify'),
+					candidatePlaylistId,
+				});
+				const lastPlaylist = (data?.playlist ??
+					null) as LastOwnedSpotifyPlaylist | null;
+				if (lastPlaylist) {
+					if (playlistDelivery === 'replace') {
+						replacePlaylistId = lastPlaylist.id;
+					} else {
+						setLoadingMessage(null);
+						const decision = await new Promise<ReplacePlaylistDecision>(
+							(resolve) => {
+								replacePromptResolveRef.current = resolve;
+								setReplacePromptPlaylist(lastPlaylist);
+							},
+						);
+						if (decision.action === 'cancel') {
+							setButtonClicked(false);
+							setLoading(false);
+							return;
+						}
+						if (decision.remember) {
+							setPlaylistDelivery(
+								decision.action === 'replace' ? 'replace' : 'new',
+							);
+						}
+						if (decision.action === 'replace') {
+							replacePlaylistId = lastPlaylist.id;
+						}
+					}
+				}
+			} catch (err) {
+				console.warn(
+					'[handleSeedPlaylistGeneration] Could not check last Spotify playlist; creating a fresh one:',
+					err,
+				);
+			} finally {
+				setLoadingMessage(null);
+			}
+		}
+
 		const startedAt = Date.now();
 		setGenerationStartedAt(startedAt);
 		setGenerationArtistName(selectedArtist?.name ?? null);
@@ -537,7 +630,7 @@ const SubmitButton = () => {
 			if (process.env.NODE_ENV === 'production') {
 				// Inngest path
 				inngestStartedRef.current = true;
-				const rawLink = spotifyPlaylist.current?.value ?? '';
+				const rawLink = playlistLink.trim();
 				const sourcePlaylistId = rawLink
 					? provider === 'youtube'
 						? extractYoutubePlaylistId(rawLink)
@@ -560,13 +653,11 @@ const SubmitButton = () => {
 					artistName: selectedArtist?.name,
 					artistImage: selectedArtist?.image,
 					userId: user?.user_id,
-					youtubeGuestCredentials:
-						!user?.user_id && provider === 'youtube'
-							? youtubeGuestCredentialsRef.current
-							: undefined,
+					guestCredentials: guestCredentialsFor(provider),
 					provider,
 					sourcePlaylistId,
 					cancellationId: cancellationIdRef.current,
+					replacePlaylistId,
 				};
 				const { data: generateData } = await axios.post(
 					'/api/playlist/generate',
@@ -625,6 +716,7 @@ const SubmitButton = () => {
 						artistId: selectedArtist?.id,
 						artistName: selectedArtist?.name,
 						userId: user?.user_id,
+						guestCredentials: guestCredentialsFor(provider),
 						provider,
 					},
 					{ signal: abortControllerRef.current.signal },
@@ -650,7 +742,9 @@ const SubmitButton = () => {
 
 				setGenerationStartedAt(null);
 				setLoadingMessage(
-					`Creating your new playlist on ${provider === 'youtube' ? 'YouTube Music' : 'Spotify'}...`,
+					replacePlaylistId
+						? 'Updating your playlist on Spotify...'
+						: `Creating your new playlist on ${provider === 'youtube' ? 'YouTube Music' : 'Spotify'}...`,
 				);
 				const { data: createData } = await axios.post(
 					'/api/playlist/dev-create',
@@ -660,6 +754,8 @@ const SubmitButton = () => {
 						playlistName,
 						description: 'Created by HearItFresh',
 						userId: user?.user_id,
+						guestCredentials: guestCredentialsFor(provider),
+						replacePlaylistId,
 					},
 				);
 				if (
@@ -677,6 +773,7 @@ const SubmitButton = () => {
 					createData.name,
 					user?.user_id,
 					resultData.summary,
+					createData,
 				);
 			}
 		} catch (err: any) {
@@ -684,10 +781,12 @@ const SubmitButton = () => {
 			if (abortedRef.current) return;
 			console.log({ err });
 			console.log('[handleSeedPlaylistGeneration] Error:', err.message);
+			const serverError = err?.response?.data?.error ?? err?.message;
 			setErrorMessages({
 				...errorMessages,
-				error:
-					'Error occurred while generating playlist: feel free to retry. A playlist might have been generated, please refresh and check the history section.',
+				error: isUserFacingError(serverError)
+					? serverError
+					: 'Error occurred while generating playlist: feel free to retry. A playlist might have been generated, please refresh and check the history section.',
 			});
 			console.log(err);
 		} finally {
@@ -777,6 +876,7 @@ const SubmitButton = () => {
 					playlist.name,
 					payload.userId,
 					playlist.summary,
+					playlist,
 				);
 				return;
 			}
@@ -788,7 +888,7 @@ const SubmitButton = () => {
 		} else if (data.status === 'Failed') {
 			console.log('[pollForCompletion] Failed!');
 			setFailed(true);
-			setErrorMessage(failedMessage);
+			setErrorMessage(data.errorMessage ?? failedMessage);
 			endGeneration();
 			clearGuestGeneration();
 			throw new Error(failedMessage);
@@ -867,10 +967,7 @@ const SubmitButton = () => {
 
 	const handleConnectPromptConnect = () => {
 		setShowConnectPrompt(false);
-		const qs = user?.user_id
-			? `?userId=${encodeURIComponent(user.user_id)}`
-			: '';
-		window.location.href = `/api/youtube/connect${qs}`;
+		window.location.href = connectUrl('youtube', user?.user_id);
 	};
 
 	const handleConnectPromptCancel = () => {
@@ -884,6 +981,12 @@ const SubmitButton = () => {
 		name: string,
 		ownerUserId: string | null | undefined,
 		summary?: unknown,
+		account?: {
+			playlistId?: string;
+			ownedByUser?: boolean;
+			userAccountFailed?: boolean;
+			replacedExisting?: boolean;
+		},
 	) => {
 		const derivedProvider = providerOfLink(link);
 		const artistSummary = parseArtistSummary(summary);
@@ -891,11 +994,48 @@ const SubmitButton = () => {
 		setPlayListData({ link, name, provider: derivedProvider, artistSummary });
 		clearSeeds();
 		endGeneration();
-		toast.success('Playlist Created');
+		toast.success(
+			account?.replacedExisting
+				? 'Playlist updated in your Spotify library'
+				: account?.ownedByUser
+					? 'Playlist created in your Spotify library'
+					: 'Playlist Created',
+		);
+
+		if (
+			derivedProvider === 'spotify' &&
+			account?.ownedByUser &&
+			account?.playlistId
+		) {
+			try {
+				if (ownerUserId) {
+					localStorage.setItem(
+						'hearitfresh-last-spotify-playlist',
+						account.playlistId,
+					);
+				} else {
+					sessionStorage.setItem(
+						'hearitfresh-guest-last-spotify-playlist',
+						account.playlistId,
+					);
+				}
+			} catch {
+				// Ignore storage errors
+			}
+		}
+
+		if (derivedProvider === 'spotify' && account?.userAccountFailed) {
+			if (ownerUserId) refreshConnection('spotify');
+			else setGuestCredentials('spotify', null);
+			toast.warning(
+				"We couldn't use your Spotify account, so this playlist was created on HearItFresh's Spotify account. If this keeps happening, reconnect Spotify in Settings.",
+				{ autoClose: 15000 },
+			);
+		}
 
 		if (!ownerUserId) {
 			patchGuestGeneration({ link, name, artistSummary });
-			if (derivedProvider === 'spotify') {
+			if (derivedProvider === 'spotify' && !account?.ownedByUser) {
 				toast.warning(
 					'Add this playlist to your Spotify library now, or you may lose access to it later.',
 					{
@@ -943,8 +1083,7 @@ const SubmitButton = () => {
 		});
 
 		if (detected.provider === 'youtube') {
-			const hasGuestCredentials =
-				!user?.user_id && Boolean(youtubeGuestCredentialsRef.current);
+			const hasGuestCredentials = Boolean(guestCredentialsFor('youtube'));
 
 			const alreadyConnected = hasGuestCredentials
 				? true
@@ -997,9 +1136,7 @@ const SubmitButton = () => {
 				true,
 				detected.provider,
 				user?.user_id,
-				!user?.user_id && detected.provider === 'youtube'
-					? youtubeGuestCredentialsRef.current
-					: undefined,
+				guestCredentialsFor(detected.provider),
 			);
 			if (
 				activeGeneratedPlaylistIdRef.current !== currentPlaylistId ||
@@ -1042,18 +1179,104 @@ const SubmitButton = () => {
 		}
 	}
 
+	async function handleListeningSeeds(excludeIds: string[] = []) {
+		abortedRef.current = false;
+		inngestStartedRef.current = false;
+		activeGeneratedPlaylistIdRef.current = Math.random()
+			.toString(36)
+			.substring(2, 15);
+		const currentRequestId = activeGeneratedPlaylistIdRef.current;
+		const isStale = () =>
+			activeGeneratedPlaylistIdRef.current !== currentRequestId ||
+			abortedRef.current;
+
+		setErrorMessages({
+			...errorMessages,
+			notCorrectSpotifyLink: false,
+			error: null,
+		});
+		setProvider('spotify');
+
+		try {
+			setLoadingMessage("Looking at what you've been listening to...");
+			const { data } = await axios.post('/api/spotify/listening', {
+				userId: user?.user_id,
+				guestCredentials: guestCredentialsFor('spotify'),
+				excludeIds,
+			});
+			if (isStale()) return;
+
+			if (!data.tracks?.length) {
+				setErrorMessages({
+					...errorMessages,
+					error: SPOTIFY_NO_LISTENING_HISTORY_ERROR,
+				});
+				return;
+			}
+			const formatted = formatPlaylistTracks(data.tracks);
+			const nextIds = formatted.map((t) => t.id);
+			const allWereSeen = nextIds.every((id) =>
+				seenListeningIdsRef.current.has(id),
+			);
+			if (allWereSeen) {
+				seenListeningIdsRef.current = new Set(nextIds);
+			} else {
+				nextIds.forEach((id) => seenListeningIdsRef.current.add(id));
+			}
+			setExtractedSongs(formatted);
+		} catch (err: any) {
+			if (isStale()) return;
+			const message = err?.response?.data?.error;
+			setErrorMessages({
+				...errorMessages,
+				error: isUserFacingError(message)
+					? message
+					: "Couldn't load your Spotify listening. Please try again.",
+			});
+		} finally {
+			setLoading(false);
+			setLoadingMessage(null);
+		}
+	}
+
+	useEffect(() => {
+		if (!seedRequest) return;
+		const excludeIds =
+			seedRequest.kind === 'listening' && extractedSongs.length > 0
+				? Array.from(
+						new Set([
+							...seenListeningIdsRef.current,
+							...extractedSongs.map((s) => s.id),
+						]),
+					)
+				: [];
+		if (excludeIds.length === 0) {
+			seenListeningIdsRef.current.clear();
+		}
+		clearSeedRequest();
+		clearSeeds();
+		setFailed(false);
+		setErrorMessage(null);
+		setLoading(true);
+		if (seedRequest.kind === 'listening') handleListeningSeeds(excludeIds);
+		else handleIfItsAPlaylistLink(seedRequest.link);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [seedRequest]);
+
 	const handleSubmit = async () => {
 		if (extractedSongs.length > 0 || themesOnly) {
 			handleSeedPlaylistGeneration();
-		} else {
-			setLoading(true);
-			if (!spotifyPlaylist.current) {
-				setLoading(false);
-				return;
-			}
-			const link = spotifyPlaylist.current.value;
-			handleIfItsAPlaylistLink(link);
+			return;
 		}
+		if (seedSource === 'listening') {
+			setLoading(true);
+			handleListeningSeeds();
+			return;
+		}
+		const link = playlistLink.trim();
+		if (!link) return;
+		setLoading(true);
+		handleIfItsAPlaylistLink(link);
 	};
 
 	const addHistoryToDB = async (
@@ -1122,6 +1345,17 @@ const SubmitButton = () => {
 				<ConnectYoutubePrompt
 					onConnect={handleConnectPromptConnect}
 					onCancel={handleConnectPromptCancel}
+				/>
+			)}
+			{replacePromptPlaylist && (
+				<ReplacePlaylistPrompt
+					lastPlaylist={replacePromptPlaylist}
+					onDecide={(decision) => {
+						setReplacePromptPlaylist(null);
+						const resolve = replacePromptResolveRef.current;
+						replacePromptResolveRef.current = null;
+						resolve?.(decision);
+					}}
 				/>
 			)}
 		</>

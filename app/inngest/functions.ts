@@ -3,15 +3,33 @@ import {
 	generateSeedPlaylist,
 } from '../lib/generatePlaylist';
 import { getProvider } from '../lib/providers';
-import type { ProviderAuthCtx, ProviderName } from '../lib/providers/types';
+import {
+	discardUnwritableUserPlaylist,
+	isAuthRejection,
+	replaceSpotifyPlaylist,
+} from '../lib/providers/spotify';
+import type {
+	ProviderAuthCtx,
+	ProviderName,
+	ProviderPlaylist,
+} from '../lib/providers/types';
 import { NonRetriableError, RetryAfterError } from 'inngest';
 import { inngest } from './client';
 import prisma from '../lib/prisma';
-import spotifyApi from '../lib/spotifyApi';
-import { addGeneratedSongsForUser } from '../lib/db';
+import {
+	getDummyApi,
+	SpotifyAppAccountUnavailableError,
+} from '../lib/spotify-dummy-auth';
+import { spotifyErrors } from '../lib/retry';
+import {
+	addGeneratedSongsForUser,
+	markSpotifyPlaylistReplaced,
+} from '../lib/db';
 import { buildArtistPlaylistName } from '../lib/helpers';
 import { validateGenerationRequest } from '../lib/generatePlaylist/validate';
 
+const USER_PLAYLIST_UNWRITABLE =
+	"Spotify rejected the user's token while adding tracks to their own playlist";
 const STALE_PLAYLIST_BATCH_SIZE = 25;
 const SPOTIFY_PLAYLIST_PAGE_SIZE = 50;
 
@@ -35,7 +53,8 @@ export const generatePlaylist = inngest.createFunction(
 			generatedPlaylistId,
 			provider = 'spotify' as ProviderName,
 			persistResult = true,
-			youtubeGuestCredentials,
+			guestCredentials,
+			replacePlaylistId,
 		} = event.data;
 
 		const request = validateGenerationRequest(event.data);
@@ -45,7 +64,10 @@ export const generatePlaylist = inngest.createFunction(
 		const isArtistMode = artist !== null;
 		const artistName = artist?.name ?? '';
 
-		const authCtx: ProviderAuthCtx = { userId, youtubeGuestCredentials };
+		const authCtx: ProviderAuthCtx = {
+			userId,
+			guestCredentials,
+		};
 
 		if (persistResult && generatedPlaylistId) {
 			await step.run('save-run-id', async () => {
@@ -80,7 +102,7 @@ export const generatePlaylist = inngest.createFunction(
 					userId,
 					provider,
 					undefined,
-					youtubeGuestCredentials,
+					guestCredentials,
 					options,
 				);
 			}
@@ -90,38 +112,119 @@ export const generatePlaylist = inngest.createFunction(
 				userId,
 				provider,
 				undefined,
-				youtubeGuestCredentials,
+				guestCredentials,
 			);
 		});
 
 		if (!result.tracks?.length)
 			throw new Error(result.error || 'Failed to generate tracks');
 
-		const playlistInfo = await step.run('create-playlist', async () => {
-			// Each provider's own createPlaylist/addTracksToPlaylist already
-			// authenticates itself (see spotifyProvider/youtubeProvider) — an
-			// extra ensureAuth() here would just double the token fetch/refresh.
-			const musicProvider = getProvider(provider);
-			const playlistName = isArtistMode
-				? buildArtistPlaylistName(artistName)
-				: 'HearItFresh - Lyrics Inspired@hearitfresh.favour.dev';
+		const playlistName = isArtistMode
+			? buildArtistPlaylistName(artistName)
+			: 'HearItFresh - Lyrics Inspired@hearitfresh.favour.dev';
+		const playlistDescription = isArtistMode
+			? artistName
+			: 'Created by HearItFresh';
 
-			return await musicProvider.createPlaylist(
-				playlistName,
-				isArtistMode ? artistName : 'Created by HearItFresh',
-				authCtx,
-			);
-		});
+		let replacedExisting = false;
+		let playlistInfo: ProviderPlaylist;
 
-		if ('isError' in playlistInfo) throw new Error(String(playlistInfo.err));
+		const replaceResult =
+			provider === 'spotify' &&
+			typeof replacePlaylistId === 'string' &&
+			replacePlaylistId.trim()
+				? await step.run('replace-playlist', async () =>
+						replaceSpotifyPlaylist(
+							replacePlaylistId.trim(),
+							playlistName,
+							playlistDescription,
+							result.tracks,
+							authCtx,
+						),
+					)
+				: null;
 
-		const { externalId, link, name } = playlistInfo;
+		if (replaceResult?.status === 'replaced') {
+			playlistInfo = replaceResult.playlist;
+			replacedExisting = true;
+		} else {
+			const replaceAccountFailed = replaceResult?.status === 'userAccountFailed';
+			const createCtx: ProviderAuthCtx = replaceAccountFailed ? {} : authCtx;
+
+			const createdPlaylist = await step.run('create-playlist', async () => {
+				// Each provider's own createPlaylist/addTracksToPlaylist already
+				// authenticates itself (see spotifyProvider/youtubeProvider) — an
+				// extra ensureAuth() here would just double the token fetch/refresh.
+				const created = await getProvider(provider).createPlaylist(
+					playlistName,
+					playlistDescription,
+					createCtx,
+				);
+				if ('isError' in created) throwPlaylistCreationError(created.err);
+				return replaceAccountFailed
+					? { ...created, ownedByUser: false, userAccountFailed: true }
+					: created;
+			});
+
+			playlistInfo = createdPlaylist;
+
+			try {
+				await step.run('add-tracks-to-playlist', async () => {
+					try {
+						await getProvider(provider).addTracksToPlaylist(
+							result.tracks,
+							createdPlaylist.externalId,
+							createCtx,
+						);
+					} catch (err) {
+						if (
+							provider === 'spotify' &&
+							createdPlaylist.ownedByUser &&
+							isAuthRejection(err)
+						) {
+							throw new NonRetriableError(USER_PLAYLIST_UNWRITABLE, {
+								cause: err,
+							});
+						}
+						throw err;
+					}
+				});
+			} catch (err) {
+				if (
+					!(err instanceof Error) ||
+					err.message !== USER_PLAYLIST_UNWRITABLE
+				) {
+					throw err;
+				}
+
+				await step.run('discard-unwritable-user-playlist', () =>
+					discardUnwritableUserPlaylist(createdPlaylist.externalId, authCtx),
+				);
+
+				playlistInfo = await step.run('create-fallback-playlist', async () => {
+					const created = await getProvider('spotify').createPlaylist(
+						playlistName,
+						playlistDescription,
+						{},
+					);
+					if ('isError' in created) throwPlaylistCreationError(created.err);
+					return { ...created, ownedByUser: false, userAccountFailed: true };
+				});
+
+				const fallbackPlaylistId = playlistInfo.externalId;
+				await step.run('add-tracks-to-fallback-playlist', () =>
+					getProvider('spotify').addTracksToPlaylist(
+						result.tracks,
+						fallbackPlaylistId,
+						{},
+					),
+				);
+			}
+		}
+
+		const { externalId, link, name, ownedByUser, userAccountFailed } =
+			playlistInfo;
 		const playListID = externalId;
-
-		await step.run('add-tracks-to-playlist', async () => {
-			const musicProvider = getProvider(provider);
-			await musicProvider.addTracksToPlaylist(result.tracks, playListID, authCtx);
-		});
 
 		if (userId) {
 			await step.run('save-generated-songs', async () => {
@@ -134,11 +237,26 @@ export const generatePlaylist = inngest.createFunction(
 		}
 
 		const playlistOutput = await step.run('finalize-playlist-output', async () => {
-			return { link, name, ...(result.summary ? { summary: result.summary } : {}) };
+			return {
+				playlistId: playListID,
+				link,
+				name,
+				...(ownedByUser !== undefined ? { ownedByUser } : {}),
+				...(userAccountFailed ? { userAccountFailed } : {}),
+				...(replacedExisting ? { replacedExisting: true } : {}),
+				...(result.summary ? { summary: result.summary } : {}),
+			};
 		});
 
 		if (persistResult && generatedPlaylistId) {
 			await step.run('save-playlist-to-db', async () => {
+				if (replacedExisting && userId) {
+					await markSpotifyPlaylistReplaced(
+						userId,
+						playListID,
+						generatedPlaylistId,
+					);
+				}
 				await prisma.generatedPlaylist.updateMany({
 					where: { inngestRunId: runId },
 					data: {
@@ -146,6 +264,7 @@ export const generatePlaylist = inngest.createFunction(
 						playlistLink: link,
 						playlistId: playListID,
 						provider,
+						ownedByUser: Boolean(ownedByUser),
 						status: 'completed',
 						errorMessage: null,
 						completedAt: new Date(),
@@ -196,8 +315,24 @@ function rethrowIfRateLimited(err: unknown) {
 	}
 }
 
+function throwPlaylistCreationError(err: unknown): never {
+	if (err instanceof SpotifyAppAccountUnavailableError) {
+		throw new NonRetriableError(err.message, { cause: err });
+	}
+	rethrowIfRateLimited(err);
+
+	const status = spotifyErrors.status(err);
+	const message = err instanceof Error ? err.message : String(err);
+	if (status && status >= 400 && status < 500) {
+		throw new NonRetriableError(`Failed to create playlist (${status}): ${message}`, {
+			cause: err,
+		});
+	}
+	throw err instanceof Error ? err : new Error(message);
+}
+
 async function listOwnedSpotifyPlaylists(): Promise<OwnedPlaylist[]> {
-	await getProvider('spotify').ensureAuth({});
+	const spotifyApi = await getDummyApi();
 	const { body: me } = await spotifyApi.getMe();
 	const owned: OwnedPlaylist[] = [];
 
@@ -222,7 +357,7 @@ async function deleteStalePlaylistBatch(
 	cutoff: Date,
 	dryRun: boolean,
 ) {
-	await getProvider('spotify').ensureAuth({});
+	const spotifyApi = await getDummyApi();
 
 	const records = await prisma.generatedPlaylist.findMany({
 		where: { provider: 'spotify', playlistId: { in: batch.map((p) => p.id) } },

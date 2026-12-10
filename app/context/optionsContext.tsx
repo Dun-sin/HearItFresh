@@ -17,6 +17,8 @@ import type { PaceMix } from '@/app/lib/pace/mix';
 import type { SoundMix } from '@/app/lib/audio/similarity';
 import type { YearRange } from '@/app/lib/releaseYear/range';
 
+export type PlaylistDeliveryMode = 'ask' | 'replace' | 'new';
+
 export interface SelectedArtist {
 	id: string;
 	name: string;
@@ -49,6 +51,8 @@ interface OptionsContextProps {
 	setIgnoreGenre: (value: boolean) => void;
 	yearRange: YearRange;
 	setYearRange: (range: YearRange) => void;
+	playlistDelivery: PlaylistDeliveryMode;
+	setPlaylistDelivery: (mode: PlaylistDeliveryMode) => void;
 }
 
 const ADVANCED_STORAGE_KEY = 'hearitfresh-advanced-options-v1';
@@ -58,7 +62,11 @@ interface StoredAdvancedOptions {
 	paceMix?: PaceMix | null;
 	soundMix?: SoundMix | null;
 	ignoreGenre?: boolean;
+	playlistDelivery?: PlaylistDeliveryMode;
 }
+
+const isPlaylistDeliveryMode = (v: unknown): v is PlaylistDeliveryMode =>
+	v === 'ask' || v === 'replace' || v === 'new';
 
 function parseStoredAdvancedOptions(raw: string | null): StoredAdvancedOptions {
 	if (!raw) return {};
@@ -92,12 +100,16 @@ function parseStoredAdvancedOptions(raw: string | null): StoredAdvancedOptions {
 				: null;
 
 		const ignoreGenre = Boolean(parsed.ignoreGenre);
+		const playlistDelivery = isPlaylistDeliveryMode(parsed.playlistDelivery)
+			? parsed.playlistDelivery
+			: undefined;
 
 		return {
 			themeFilters: cleanThemes,
 			paceMix,
 			soundMix,
 			ignoreGenre,
+			playlistDelivery,
 		};
 	} catch {
 		return {};
@@ -123,6 +135,8 @@ const OptionsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 	const [soundMix, setSoundMixState] = useState<SoundMix | null>(null);
 	const [ignoreGenre, setIgnoreGenre] = useState<boolean>(false);
 	const [yearRange, setYearRange] = useState<YearRange>({});
+	const [playlistDelivery, setPlaylistDelivery] =
+		useState<PlaylistDeliveryMode>('ask');
 
 	const [isHydrated, setIsHydrated] = useState(false);
 
@@ -135,6 +149,8 @@ const OptionsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 			if (stored.paceMix !== undefined) setPaceMix(stored.paceMix);
 			if (stored.soundMix !== undefined) setSoundMixState(stored.soundMix);
 			if (stored.ignoreGenre !== undefined) setIgnoreGenre(stored.ignoreGenre);
+			if (stored.playlistDelivery !== undefined)
+				setPlaylistDelivery(stored.playlistDelivery);
 		} catch {
 			// Ignore storage errors in restricted contexts
 		} finally {
@@ -150,12 +166,20 @@ const OptionsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 				paceMix,
 				soundMix,
 				ignoreGenre,
+				playlistDelivery,
 			};
 			localStorage.setItem(ADVANCED_STORAGE_KEY, JSON.stringify(payload));
 		} catch {
 			// Ignore storage errors
 		}
-	}, [isHydrated, themeFilters, paceMix, soundMix, ignoreGenre]);
+	}, [
+		isHydrated,
+		themeFilters,
+		paceMix,
+		soundMix,
+		ignoreGenre,
+		playlistDelivery,
+	]);
 
 	const setIsDifferentSound = (value: boolean) => {
 		setIsDifferentSoundState(value);
@@ -211,6 +235,8 @@ const OptionsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 				setIgnoreGenre,
 				yearRange,
 				setYearRange,
+				playlistDelivery,
+				setPlaylistDelivery,
 			}}>
 			{children}
 		</OptionsContext.Provider>

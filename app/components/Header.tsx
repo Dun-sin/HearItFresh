@@ -4,8 +4,10 @@ import { Icon } from '@iconify/react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { toast } from 'react-toastify';
 
 import { useAuth } from '../context/authContext';
+import { consumeConnectRedirect } from '../lib/clientUtils';
 import { useTheme } from '../context/themeContext';
 import { useOptions } from '../context/optionsContext';
 
@@ -20,7 +22,13 @@ export function openSettingsModal(tab: SettingsTab = 'themes') {
 
 const Header = () => {
 	const { isDarkMode, toggleDarkMode } = useTheme();
-	const { isLoggedIn, isGuest, user, exitGuestMode } = useAuth();
+	const {
+		isLoggedIn,
+		isGuest,
+		user,
+		exitGuestMode,
+		setGuestCredentials,
+	} = useAuth();
 	const { themeFilters, paceMix, soundMix, ignoreGenre } = useOptions();
 	const [showSettings, setShowSettings] = useState(false);
 	const [settingsTab, setSettingsTab] = useState<SettingsTab>('themes');
@@ -39,6 +47,23 @@ const Header = () => {
 		};
 		window.addEventListener(OPEN_SETTINGS_EVENT, handler);
 		return () => window.removeEventListener(OPEN_SETTINGS_EVENT, handler);
+	}, []);
+
+	useEffect(() => {
+		const result = consumeConnectRedirect('spotify');
+		if (!result) return;
+
+		if (result.status !== 'connected') {
+			console.error('[Spotify connect] failed:', result.reason);
+			toast.error(
+				`Spotify connection failed${result.reason ? `: ${result.reason}` : ''}. Playlists will keep being created on HearItFresh's account.`,
+			);
+			return;
+		}
+
+		if (result.guestCredentials) setGuestCredentials('spotify', result.guestCredentials);
+		toast.success('Spotify connected. New playlists will be created in your library.');
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
 
 	return (

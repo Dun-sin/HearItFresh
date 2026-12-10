@@ -94,6 +94,35 @@ export function normalizeRun(
 	return { runId, status, output, raw: run };
 }
 
+const messageOf = (value: unknown, depth = 0): string | null => {
+	if (!value || depth > 3) return null;
+	if (typeof value === 'string') {
+		try {
+			return messageOf(JSON.parse(value), depth + 1);
+		} catch {
+			return null;
+		}
+	}
+	if (typeof value !== 'object') return null;
+
+	const record = value as Record<string, unknown>;
+	if (typeof record.errorMessage === 'string' && record.errorMessage) {
+		return record.errorMessage;
+	}
+	const error = record.error as { message?: unknown } | undefined;
+	if (error && typeof error.message === 'string' && error.message) {
+		return error.message;
+	}
+	return messageOf(record.output, depth + 1);
+};
+
+export function extractRunErrorMessage(
+	raw: InngestRun | null | undefined,
+): string | null {
+	if (!raw) return null;
+	return messageOf(raw) ?? messageOf(raw.rootSpan);
+}
+
 /**
  * Returns the canonical active status of a run, or false for terminal/null runs.
  * Active statuses are `Running`, `Scheduled`, and `Pending`.

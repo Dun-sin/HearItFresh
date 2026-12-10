@@ -4,8 +4,8 @@ import {
 	formatPlaylistTracks,
 	getPlaylistTracks,
 	isSpotifyPlaylistPermissionError,
-	SPOTIFY_PUBLIC_PLAYLIST_ERROR,
 } from '../lib/helpers';
+import { SPOTIFY_PUBLIC_PLAYLIST_ERROR } from '../lib/userFacingErrors';
 import { SeedTrackHistory, playlistSongDetails } from '../types';
 import type { ProviderName } from '../lib/providers/types';
 import { isSeedRole } from '../lib/seedRoles';
@@ -42,7 +42,7 @@ const useReuseSeeds = () => {
 		useGeneralState();
 	const { user } = useAuth();
 	const { setSelectedArtist } = useOptions();
-	const { spotifyPlaylist, setPlaylistLink } = useInput();
+	const { spotifyPlaylist, setPlaylistLink, setSeedSource } = useInput();
 	const { setExtractedSongs, selectSeeds } = useSeedSongs();
 	const { ensureYoutubeChannel } = useYoutubeChannel();
 
@@ -93,6 +93,7 @@ const useReuseSeeds = () => {
 		sourcePlaylistId: string,
 		provider: ProviderName,
 	) => {
+		setSeedSource('link');
 		setPlaylistLink(
 			provider === 'youtube'
 				? addYoutubePlaylistFullLinkFromID(sourcePlaylistId)

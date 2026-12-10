@@ -3,24 +3,45 @@ import {
 	getUserHistory,
 	removeUserHistory,
 } from '@/app/lib/db';
+import { getSessionUserId } from '@/app/lib/session';
 
 import { NextResponse } from 'next/server';
 
-export async function PUT(
-	req: Request,
-	{ params }: { params: { userId: string } },
-) {
-	const res = await req.json();
-	const { artists, sourcePlaylist } = res;
+type Params = { params: { userId: string } };
 
-	const { userId } = params;
+type Authorization =
+	| { ok: true; userId: string }
+	| { ok: false; response: NextResponse };
 
-	if (!artists || !userId) {
+function authorize(req: Request, { params }: Params): Authorization {
+	const sessionUserId = getSessionUserId(req);
+	if (!sessionUserId) {
+		return {
+			ok: false,
+			response: NextResponse.json({ error: 'Not signed in' }, { status: 401 }),
+		};
+	}
+	if (sessionUserId !== params.userId) {
+		return {
+			ok: false,
+			response: NextResponse.json({ error: 'Forbidden' }, { status: 403 }),
+		};
+	}
+	return { ok: true, userId: sessionUserId };
+}
+
+export async function PUT(req: Request, context: Params) {
+	const auth = authorize(req, context);
+	if (!auth.ok) return auth.response;
+
+	const { artists, sourcePlaylist } = await req.json();
+
+	if (!artists) {
 		return Response.json({ error: 'Invalid request' }, { status: 400 });
 	}
 
 	try {
-		const response = await addUserHistory(userId, artists, sourcePlaylist);
+		const response = await addUserHistory(auth.userId, artists, sourcePlaylist);
 
 		if (response.message === 'success') {
 			return NextResponse.json({ status: 200 });
@@ -35,31 +56,21 @@ export async function PUT(
 	}
 }
 
-export async function GET(
-	req: Request,
-	{ params }: { params: { userId: string } },
-) {
-	const { userId } = params;
+export async function GET(req: Request, context: Params) {
+	const auth = authorize(req, context);
+	if (!auth.ok) return auth.response;
 
-	if (!userId) {
-		return Response.json({ error: 'Invalid request' }, { status: 400 });
-	}
 	try {
-		const response = await getUserHistory(userId);
+		const response = await getUserHistory(auth.userId);
 		return NextResponse.json({ message: response }, { status: 200 });
 	} catch (error) {
 		return NextResponse.json({ error }, { status: 400 });
 	}
 }
 
-export async function DELETE(
-	req: Request,
-	{ params }: { params: { userId: string } },
-) {
-	const { userId } = params;
-	if (!userId) {
-		return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
-	}
+export async function DELETE(req: Request, context: Params) {
+	const auth = authorize(req, context);
+	if (!auth.ok) return auth.response;
 
 	try {
 		const body = await req.json();
@@ -71,7 +82,7 @@ export async function DELETE(
 			);
 		}
 
-		const result = await removeUserHistory(userId, target);
+		const result = await removeUserHistory(auth.userId, target);
 		if (result === 'success') {
 			return NextResponse.json({ message: 'success' }, { status: 200 });
 		}

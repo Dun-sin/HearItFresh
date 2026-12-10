@@ -11,13 +11,26 @@ import React, {
 	useState,
 } from 'react';
 
+export type SeedSource = 'listening' | 'library' | 'link';
+
+export type SeedRequest =
+	| { kind: 'listening' }
+	| { kind: 'playlist'; link: string };
+
 interface InputContextProps {
 	artistName: RefObject<HTMLInputElement>;
 	spotifyPlaylist: RefObject<HTMLInputElement>;
+	playlistLink: string;
 	hasPlaylistLink: boolean;
 	setPlaylistLink: (link: string) => void;
 	artistArray: string[];
 	setArtistArray: (artists: string[]) => void;
+	/** null until the user picks one; the default then depends on what's connected. */
+	seedSource: SeedSource | null;
+	setSeedSource: (source: SeedSource) => void;
+	seedRequest: SeedRequest | null;
+	requestSeeds: (request: SeedRequest) => void;
+	clearSeedRequest: () => void;
 }
 
 const InputContext = createContext<InputContextProps | undefined>(undefined);
@@ -26,14 +39,18 @@ const InputProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 	const artistName = useRef<HTMLInputElement>(null);
 	const [artistArray, setArtistArray] = useState<string[]>([]);
 	const spotifyPlaylist = useRef<HTMLInputElement>(null);
-	const [hasPlaylistLink, setHasPlaylistLink] = useState(false);
+	const [playlistLink, setPlaylistLinkState] = useState('');
+	const [seedSource, setSeedSource] = useState<SeedSource | null>(null);
+	const [seedRequest, setSeedRequest] = useState<SeedRequest | null>(null);
 
 	const setPlaylistLink = useCallback((link: string) => {
 		if (spotifyPlaylist.current && spotifyPlaylist.current.value !== link) {
 			spotifyPlaylist.current.value = link;
 		}
-		setHasPlaylistLink(link.trim().length > 0);
+		setPlaylistLinkState(link);
 	}, []);
+
+	const clearSeedRequest = useCallback(() => setSeedRequest(null), []);
 
 	const value = useMemo(
 		() => ({
@@ -41,10 +58,25 @@ const InputProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 			artistArray,
 			setArtistArray,
 			spotifyPlaylist,
-			hasPlaylistLink,
+			playlistLink,
+			hasPlaylistLink: playlistLink.trim().length > 0,
 			setPlaylistLink,
+			seedSource,
+			setSeedSource,
+			seedRequest,
+			requestSeeds: setSeedRequest,
+			clearSeedRequest,
 		}),
-		[artistArray, artistName, spotifyPlaylist, hasPlaylistLink, setPlaylistLink],
+		[
+			artistArray,
+			artistName,
+			spotifyPlaylist,
+			playlistLink,
+			setPlaylistLink,
+			seedSource,
+			seedRequest,
+			clearSeedRequest,
+		],
 	);
 
 	return (

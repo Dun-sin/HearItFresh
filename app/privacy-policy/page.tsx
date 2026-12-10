@@ -11,14 +11,14 @@ const PrivacyPolicyPage = () => {
 			<div className='flex flex-col gap-1'>
 				<h1 className='text-t-lg font-semibold'>Privacy Policy</h1>
 				<p className='text-t-sm text-ink-faint'>
-					Last updated: September 16, 2026
+					Last updated: October 23, 2026
 				</p>
 			</div>
 
 			<p>
 				This Privacy Policy explains what information HearItFresh collects, why,
 				and how it&apos;s handled when you use the app, including its
-				integration with your YouTube account.
+				integrations with your YouTube and Spotify accounts.
 			</p>
 
 			<p>
@@ -48,8 +48,10 @@ const PrivacyPolicyPage = () => {
 				<p>
 					HearItFresh is a music recommendation tool that generates playlists
 					based on lyrical similarity to songs you select as seeds. Optionally,
-					you can connect your YouTube account so the app can create and manage
-					a playlist directly on your behalf.
+					you can connect your YouTube or Spotify account so the app can create
+					and manage a playlist directly on your behalf. If you don&apos;t
+					connect Spotify, Spotify playlists are created on HearItFresh&apos;s
+					own Spotify account instead.
 				</p>
 				<p>
 					We do not run any analytics or tracking on this app. We do not sell or
@@ -112,6 +114,51 @@ const PrivacyPolicyPage = () => {
 					above. We do not upload videos, manage subscriptions, post comments,
 					or change any channel settings on your behalf.
 				</p>
+
+				<h3 className='font-medium mt-3 mb-1'>
+					Spotify account access (optional)
+				</h3>
+				<p>
+					If you choose to connect your Spotify account, the app requests the
+					following Spotify scopes:
+				</p>
+				<ul className='list-disc list-inside'>
+					<li>
+						<code>playlist-modify-public</code> and{' '}
+						<code>playlist-modify-private</code>
+					</li>
+					<li>
+						<code>playlist-read-private</code>
+					</li>
+					<li>
+						<code>user-top-read</code>, <code>user-read-recently-played</code>{' '}
+						and <code>user-library-read</code>
+					</li>
+				</ul>
+				<p>We use these scopes solely to:</p>
+				<ul className='list-disc list-inside'>
+					<li>
+						List your playlists and read their tracks, including private ones,
+						so you can pick seeds from them
+					</li>
+					<li>
+						Read your top tracks, recently played tracks and liked songs when
+						you ask us to suggest seed songs from your listening
+					</li>
+					<li>
+						Create a new private playlist on your connected Spotify account
+					</li>
+					<li>Add tracks to and remove tracks from that playlist</li>
+				</ul>
+				<p>
+					Listening data is read only at the moment you ask for suggestions and
+					is used to show you seed songs; the suggestions themselves are not
+					stored. If you are signed in, the songs you pick as seeds are saved
+					with that generation in your history, as with any other seed. We
+					also store your
+					Spotify user ID, so we can tell which playlists belong to your
+					account. We do not read your followers or email address.
+				</p>
 			</div>
 
 			<div>
@@ -154,6 +201,30 @@ const PrivacyPolicyPage = () => {
 					when you close the tab or disconnect YouTube.
 				</p>
 
+				<h3 className='font-medium mt-3 mb-1'>
+					Spotify connection (signed-in users)
+				</h3>
+				<p>
+					When you connect Spotify while signed in, we store your Spotify user
+					ID, OAuth access token and refresh token in our database, together
+					with the token&apos;s expiry time and the scopes you granted. Both
+					tokens are encrypted before they are written. We delete them when you
+					disconnect Spotify, when Spotify reports them as revoked or rejects
+					them, or when your account is deleted.
+				</p>
+
+				<h3 className='font-medium mt-3 mb-1'>
+					Spotify connection (guest users)
+				</h3>
+				<p>
+					When you connect Spotify as a guest, your Spotify tokens are not
+					stored on our servers. They are held in your browser&apos;s session
+					storage for the current tab only, with the refresh token encrypted,
+					and are sent to our servers only for the duration of a request that
+					needs them. They are removed when you close the tab or disconnect
+					Spotify.
+				</p>
+
 				<h3 className='font-medium mt-3 mb-1'>Account and playlist data</h3>
 				<p>
 					For signed-in users, the profile, seed, and playlist data described in
@@ -172,7 +243,8 @@ const PrivacyPolicyPage = () => {
 					HearItFresh does not use cookies to track you. It uses your
 					browser&apos;s local storage and session storage only to keep you
 					signed in, remember whether you chose guest mode, hold a guest YouTube
-					connection, and resume a playlist generation that was interrupted.
+					or Spotify connection, and resume a playlist generation that was
+					interrupted.
 					Clearing the app&apos;s site data removes all of it.
 				</p>
 			</div>
@@ -192,7 +264,7 @@ const PrivacyPolicyPage = () => {
 						using TLS 1.2 or higher.
 					</li>
 					<li>
-						<strong>Encryption of OAuth tokens.</strong> YouTube tokens stored
+						<strong>Encryption of OAuth tokens.</strong> YouTube and Spotify tokens stored
 						in our database are encrypted with AES before they are written, and
 						refresh tokens returned to your browser are encrypted before they
 						leave our server. The encryption key is held only in our server-side
@@ -209,7 +281,9 @@ const PrivacyPolicyPage = () => {
 						<strong>Data minimisation.</strong> We request a single YouTube
 						scope, used only for the playlist actions listed in section 2. We
 						store YouTube tokens only for signed-in users who choose to connect,
-						and never store tokens for guests.
+						and never store tokens for guests. The same applies to Spotify,
+						where we request only the playlist and listening scopes listed in
+						section 2.
 					</li>
 					<li>
 						<strong>Short credential lifetime.</strong> Google access tokens are
@@ -273,11 +347,11 @@ const PrivacyPolicyPage = () => {
 						We do not allow third parties to serve content or advertisements in
 						the app
 					</li>
-					<li>We do not use your YouTube data to train any models</li>
+					<li>We do not use your YouTube or Spotify data to train any models</li>
 					<li>
-						We do not access or store any YouTube account data beyond
-						what&apos;s needed for playlist creation/management as described
-						above
+						We do not access or store any YouTube or Spotify account data
+						beyond what&apos;s needed for playlist creation/management as
+						described above
 					</li>
 				</ul>
 			</div>
@@ -290,6 +364,20 @@ const PrivacyPolicyPage = () => {
 						Open Settings in the app and choose{' '}
 						<strong>Disconnect YouTube</strong>. This revokes the app&apos;s
 						YouTube access with Google and deletes any YouTube tokens we hold.
+					</li>
+					<li>
+						Open Settings in the app and choose{' '}
+						<strong>Disconnect Spotify</strong>. This deletes any Spotify tokens
+						we hold. Spotify doesn&apos;t let apps revoke their own access, so
+						to invalidate the tokens themselves, remove HearItFresh from{' '}
+						<a
+							href='https://www.spotify.com/account/apps/'
+							target='_blank'
+							rel='noopener noreferrer'
+							className='text-brand underline'>
+							your Spotify account&apos;s apps page
+						</a>
+						.
 					</li>
 					<li>
 						Sign out, which clears the sign-in tokens held in your browser.
@@ -316,13 +404,15 @@ const PrivacyPolicyPage = () => {
 					Account, seed, and playlist history data is retained for as long as
 					your account exists, so that your history remains available to you.
 					YouTube tokens are retained only until you disconnect YouTube, Google
-					reports them as revoked, or your account is deleted. To have your data
-					removed, you can:
+					reports them as revoked, or your account is deleted. Spotify tokens
+					are retained only until you disconnect Spotify, Spotify reports them
+					as revoked, or your account is deleted. To have your data removed, you
+					can:
 				</p>
 				<ul className='list-disc list-inside'>
 					<li>
-						Disconnect YouTube from Settings, which deletes your stored YouTube
-						tokens, and/or
+						Disconnect YouTube or Spotify from Settings, which deletes your
+						stored tokens for that service, and/or
 					</li>
 					<li>
 						Email us at{' '}

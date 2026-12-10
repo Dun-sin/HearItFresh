@@ -1,6 +1,6 @@
 import { playlistDetails, singleTrack, trackTypes } from '../types';
-import spotifyApi, { setAccessToken } from './spotifyApi';
-import { getDummyAccessToken } from './spotify-dummy-auth';
+import type SpotifyWebApi from 'spotify-web-api-node';
+import spotifyApi from './spotifyApi';
 
 import pLimit from 'p-limit';
 
@@ -69,6 +69,10 @@ const EDITION_KEYWORDS = [
 
 const SPOTIFY_PLAYLIST_TRACK_PAGE_SIZE = 100;
 const MAX_PLAYLIST_TRACKS_TO_FETCH = 500;
+
+const LISTENING_PAGE_SIZE = 50;
+const LIBRARY_PLAYLIST_PAGE_SIZE = 50;
+const MAX_LIBRARY_PLAYLISTS = 200;
 /**
  * Popularity is classified by Spotify follower count (see
  * `isPopularArtistByFollowers`), but Last.fm's similar-artist endpoint only
@@ -205,12 +209,17 @@ export function cacheSpotifyArtist(
  * @returns {Array} An array of track objects, each containing information about a track in the playlist.
  * @throws {Error} An error object with details of the error, if an error occurs while retrieving the playlist tracks.
  */
-export async function getAllTracksInAPlaylist(link: string): Promise<any> {
+export async function getAllTracksInAPlaylist(
+	link: string,
+	api: SpotifyWebApi = spotifyApi,
+): Promise<any> {
 	try {
-		const firstPage = await spotifyApi.getPlaylistTracks(link, {
-			limit: SPOTIFY_PLAYLIST_TRACK_PAGE_SIZE,
-			offset: 0,
-		});
+		const firstPage = await retrySpotify(`playlist tracks ${link}`, () =>
+			api.getPlaylistTracks(link, {
+				limit: SPOTIFY_PLAYLIST_TRACK_PAGE_SIZE,
+				offset: 0,
+			}),
+		);
 
 		const totalToFetch = Math.min(
 			firstPage.body.total ?? firstPage.body.items.length,
@@ -229,10 +238,9 @@ export async function getAllTracksInAPlaylist(link: string): Promise<any> {
 				totalToFetch - offset,
 			);
 
-			const page = await spotifyApi.getPlaylistTracks(link, {
-				limit,
-				offset,
-			});
+			const page = await retrySpotify(`playlist tracks ${link}@${offset}`, () =>
+				api.getPlaylistTracks(link, { limit, offset }),
+			);
 
 			tracks.push(...page.body.items);
 		}
@@ -243,11 +251,14 @@ export async function getAllTracksInAPlaylist(link: string): Promise<any> {
 	}
 }
 
-export async function getPlaylistDetails(playlistId: string) {
+export async function getPlaylistDetails(
+	playlistId: string,
+	api: SpotifyWebApi = spotifyApi,
+) {
 	try {
-		const data = await spotifyApi.getPlaylist(playlistId, {
-			fields: 'id,name,images,tracks.total',
-		});
+		const data = await retrySpotify(`playlist ${playlistId}`, () =>
+			api.getPlaylist(playlistId, { fields: 'id,name,images,tracks.total' }),
+		);
 
 		return {
 			id: data.body.id,
@@ -260,6 +271,50 @@ export async function getPlaylistDetails(playlistId: string) {
 	}
 }
 
+/** One list per listening signal; a signal that fails (e.g. a missing scope) is reported, not thrown. */
+export async function getListeningTracks(api: SpotifyWebApi) {
+	return Promise.allSettled([
+		retrySpotify('top tracks (short term)', () =>
+			api.getMyTopTracks({
+				time_range: 'short_term',
+				limit: LISTENING_PAGE_SIZE,
+			}),
+		).then(({ body }) => body.items),
+		retrySpotify('top tracks (medium term)', () =>
+			api.getMyTopTracks({
+				time_range: 'medium_term',
+				limit: LISTENING_PAGE_SIZE,
+			}),
+		).then(({ body }) => body.items),
+	]);
+}
+
+export async function getCurrentUserPlaylists(api: SpotifyWebApi) {
+	const playlists: SpotifyApi.PlaylistObjectSimplified[] = [];
+	for (
+		let offset = 0;
+		offset < MAX_LIBRARY_PLAYLISTS;
+		offset += LIBRARY_PLAYLIST_PAGE_SIZE
+	) {
+		const { body } = await retrySpotify(`my playlists@${offset}`, () =>
+			api.getUserPlaylists({ limit: LIBRARY_PLAYLIST_PAGE_SIZE, offset }),
+		);
+		playlists.push(...body.items);
+		if (!body.next) break;
+	}
+	return playlists;
+}
+
+export async function getPlaylistOwnerId(
+	playlistId: string,
+	api: SpotifyWebApi,
+): Promise<string | null> {
+	const { body } = await retrySpotify(`playlist owner ${playlistId}`, () =>
+		api.getPlaylist(playlistId, { fields: 'owner(id)' }),
+	);
+	return body.owner?.id ?? null;
+}
+
 /**
  *   Creates a new playlist on Spotify with a specific name and description based on the provided artists.
  **/
@@ -267,6 +322,8 @@ export async function createPlayList(
 	name: string,
 	artists: string,
 	type?: 'new' | 'old',
+	api: SpotifyWebApi = spotifyApi,
+	isPublic = true,
 ): Promise<playlistDetails | { isError: boolean; err: any }> {
 	let description = '';
 	if (type === 'new') {
@@ -275,10 +332,9 @@ export async function createPlayList(
 		description = `Listen to songs from your favourite artists ${artists}`;
 	}
 	try {
-		const data = await spotifyApi.createPlaylist(name, {
-			description: description,
-			public: true,
-		});
+		const data = await retrySpotify(`create playlist "${name}"`, () =>
+			api.createPlaylist(name, { description, public: isPublic }),
+		);
 		return {
 			id: data.body.uri,
 			link: data.body.external_urls.spotify,
@@ -302,8 +358,70 @@ export async function createPlayList(
 export async function addTracksToPlayList(
 	tracks: string[],
 	playListID: string,
+	api: SpotifyWebApi = spotifyApi,
 ) {
-	return spotifyApi.addTracksToPlaylist(playListID, tracks);
+	return retrySpotify(`add ${tracks.length} tracks to ${playListID}`, () =>
+		api.addTracksToPlaylist(playListID, tracks),
+	);
+}
+
+export async function replaceTracksInPlayList(
+	tracks: string[],
+	playListID: string,
+	api: SpotifyWebApi,
+) {
+	const firstBatch = tracks.slice(0, 100);
+	await retrySpotify(`replace ${firstBatch.length} tracks in ${playListID}`, () =>
+		api.replaceTracksInPlaylist(playListID, firstBatch),
+	);
+	for (let i = 100; i < tracks.length; i += 100) {
+		await addTracksToPlayList(tracks.slice(i, i + 100), playListID, api);
+	}
+}
+
+export async function updatePlaylistDetails(
+	playListID: string,
+	name: string,
+	description: string,
+	api: SpotifyWebApi,
+) {
+	await retrySpotify(`update playlist details ${playListID}`, () =>
+		api.changePlaylistDetails(playListID, { name, description }),
+	);
+}
+
+export async function getOwnedPlaylistSummary(
+	playListID: string,
+	api: SpotifyWebApi,
+): Promise<{
+	id: string;
+	name: string;
+	ownerId: string | null;
+	link: string;
+	totalTracks: number | null;
+} | null> {
+	try {
+		const { body } = await retrySpotify(`get playlist summary ${playListID}`, () =>
+			api.getPlaylist(playListID, {
+				fields: 'id,name,owner(id),external_urls(spotify),tracks(total)',
+			}),
+		);
+		if (!body?.id) return null;
+		return {
+			id: body.id,
+			name: body.name ?? 'HearItFresh playlist',
+			ownerId: body.owner?.id ?? null,
+			link:
+				body.external_urls?.spotify ??
+				`https://open.spotify.com/playlist/${body.id}`,
+			totalTracks:
+				typeof body.tracks?.total === 'number' ? body.tracks.total : null,
+		};
+	} catch (err) {
+		const status = spotifyErrors.status(err);
+		if (status === 403 || status === 404) return null;
+		throw err;
+	}
 }
 
 /**
@@ -571,43 +689,14 @@ export async function getTracks(
 	return deduped;
 }
 
-export async function getUserTopArtists() {
-	try {
-		const data = await spotifyApi.getMyTopArtists({ limit: 10 });
-
-		return data.body.items;
-	} catch (err) {
-		return err;
-	}
-}
-
 export async function removeTracksFromPlaylists(
 	playlistId: string,
 	tracks: { uri: string }[],
-): Promise<boolean> {
-	try {
-		await spotifyApi.removeTracksFromPlaylist(playlistId, tracks);
-		return true;
-	} catch (error) {
-		console.error(error);
-		return false;
-	}
-}
-
-export async function getUser() {
-	const token = await getDummyAccessToken();
-	setAccessToken(token);
-
-	const res = await spotifyApi.getMe();
-
-	const { display_name, id, images } = res.body;
-	const user = {
-		display_name,
-		user_id: id,
-		profile_image_url: images && images[0].url,
-	};
-
-	return user;
+	api: SpotifyWebApi = spotifyApi,
+): Promise<void> {
+	await retrySpotify(`remove ${tracks.length} tracks from ${playlistId}`, () =>
+		api.removeTracksFromPlaylist(playlistId, tracks),
+	);
 }
 
 /**

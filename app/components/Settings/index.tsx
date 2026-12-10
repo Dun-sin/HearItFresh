@@ -2,12 +2,24 @@
 
 import { useState } from 'react';
 import { useAuth } from '@/app/context/authContext';
-import { useOptions } from '@/app/context/optionsContext';
+import {
+	useOptions,
+	type PlaylistDeliveryMode,
+} from '@/app/context/optionsContext';
 
-import ConnectYoutube from '../ConnectYoutube';
 import Modal from '../Modal';
 import ScrollFade from '../ScrollFade';
 import { PaceAndSoundPanel, ThemesPanel } from '../AdvancedFilters';
+import ConnectionRow from './ConnectionRow';
+
+const PLAYLIST_DELIVERY_OPTIONS: {
+	value: PlaylistDeliveryMode;
+	label: string;
+}[] = [
+	{ value: 'ask', label: 'Ask every time' },
+	{ value: 'replace', label: 'Always replace last' },
+	{ value: 'new', label: 'Always create new' },
+];
 
 export type SettingsTab = 'themes' | 'audio' | 'account';
 
@@ -19,7 +31,14 @@ const Settings = ({
 	initialTab?: SettingsTab;
 }) => {
 	const { isGuest, logOut, exitGuestMode } = useAuth();
-	const { themeFilters, paceMix, soundMix, ignoreGenre } = useOptions();
+	const {
+		themeFilters,
+		paceMix,
+		soundMix,
+		ignoreGenre,
+		playlistDelivery,
+		setPlaylistDelivery,
+	} = useOptions();
 	const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
 
 	const themeCount = Object.keys(themeFilters).length;
@@ -98,7 +117,64 @@ const Settings = ({
 
 				{activeTab === 'account' && (
 					<div className='flex flex-col gap-3'>
-						<ConnectYoutube />
+						<div className='flex flex-col gap-2 rounded-[20px] bg-surface-subtle p-3'>
+							<h3 className='px-1 text-t-sm font-semibold uppercase tracking-wide text-ink-muted'>
+								Connections
+							</h3>
+							<div className='divide-y divide-line/10'>
+								<ConnectionRow
+									provider='spotify'
+									name='Spotify'
+									disconnectedStatus="Optional — otherwise playlists are made on HearItFresh's account"
+								/>
+								<ConnectionRow
+									provider='youtube'
+									name='YouTube Music'
+									disconnectedStatus='Required for YouTube Music playlists'
+								/>
+							</div>
+							{isGuest && (
+								<p className='px-1 text-t-sm text-ink-faint'>
+									As a guest, connections last until you close this tab. Sign in
+									to keep them.
+								</p>
+							)}
+						</div>
+
+						<div className='flex flex-col gap-2 rounded-[20px] bg-surface-subtle p-3'>
+							<div className='flex flex-col gap-0.5 px-1'>
+								<h3 className='text-t-sm font-semibold uppercase tracking-wide text-ink-muted'>
+									Spotify library
+								</h3>
+								<p className='text-t-sm text-ink-muted'>
+									When connected to Spotify, choose whether new mixes replace
+									your last playlist or create a fresh one.
+								</p>
+							</div>
+							<div
+								role='radiogroup'
+								aria-label='Spotify playlist delivery'
+								className='grid grid-cols-3 gap-1 rounded-[16px] bg-surface p-1'>
+								{PLAYLIST_DELIVERY_OPTIONS.map((opt) => {
+									const active = playlistDelivery === opt.value;
+									return (
+										<button
+											key={opt.value}
+											type='button'
+											role='radio'
+											aria-checked={active}
+											onClick={() => setPlaylistDelivery(opt.value)}
+											className={`flex h-9 items-center justify-center rounded-[12px] px-2 text-t-sm font-semibold transition-[background-color,color,transform] duration-150 ease-ease-out-expo active:scale-[0.98] ${
+												active
+													? 'bg-brand text-white shadow-sm'
+													: 'text-ink-muted hover:text-ink'
+											}`}>
+											{opt.label}
+										</button>
+									);
+								})}
+							</div>
+						</div>
 
 						<div className='flex items-center justify-between gap-4 rounded-[20px] bg-surface-subtle p-3'>
 							<div className='flex flex-col gap-1 pl-1'>

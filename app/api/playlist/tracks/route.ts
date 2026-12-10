@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getProvider, isProviderName } from '@/app/lib/providers';
 import type { ProviderAuthCtx, ProviderTrack } from '@/app/lib/providers/types';
 import { titleKey } from '@/app/lib/songKey';
+import { getSessionUserId } from '@/app/lib/session';
 
 const getSpotifyStatusCode = (err: any) =>
 	err?.statusCode ?? err?.status ?? err?.response?.status ?? 500;
@@ -25,8 +26,8 @@ function deduplicatePlaylistTracks(tracks: ProviderTrack[]): ProviderTrack[] {
 
 export async function POST(req: Request) {
 	try {
-		const { playlistId, provider, userId, youtubeGuestCredentials } =
-			await req.json();
+		const { playlistId, provider, guestCredentials } = await req.json();
+		const userId = getSessionUserId(req);
 
 		if (!playlistId) {
 			return NextResponse.json(
@@ -37,7 +38,10 @@ export async function POST(req: Request) {
 
 		const resolvedProvider = isProviderName(provider) ? provider : 'spotify';
 		const musicProvider = getProvider(resolvedProvider);
-		const authCtx: ProviderAuthCtx = { userId, youtubeGuestCredentials };
+		const authCtx: ProviderAuthCtx = {
+			userId,
+			guestCredentials,
+		};
 
 		const [tracks, playlist] = await Promise.all([
 			musicProvider.getAllTracksInPlaylist(playlistId, authCtx),

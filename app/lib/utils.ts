@@ -31,6 +31,8 @@ export type PlaylistOutput = {
 	link: string;
 	name: string;
 	summary?: ArtistMatchSummary;
+	ownedByUser?: boolean;
+	userAccountFailed?: boolean;
 };
 
 /**
@@ -180,12 +182,16 @@ function extractPlaylistOutput(
 		const name = String((value as any).name || '');
 		const warning = (value as any).warning;
 		const summary = parseArtistSummary((value as any).summary);
+		const ownedByUser = (value as any).ownedByUser;
+		const userAccountFailed = (value as any).userAccountFailed === true;
 		return link && name
 			? {
 					link,
 					name,
 					...(warning ? { warning: String(warning) } : {}),
 					...(summary ? { summary } : {}),
+					...(typeof ownedByUser === 'boolean' ? { ownedByUser } : {}),
+					...(userAccountFailed ? { userAccountFailed } : {}),
 				}
 			: null;
 	}

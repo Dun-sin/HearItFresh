@@ -1,16 +1,16 @@
-import type { MusicProvider, ProviderName } from './types';
+import { PROVIDER_NAMES, type MusicProvider, type ProviderName } from './types';
 import { spotifyProvider } from './spotify';
 import { youtubeProvider } from './youtube';
 
-const providers: Record<ProviderName, MusicProvider> = {
-	spotify: spotifyProvider,
-	youtube: youtubeProvider,
-};
-
 export function getProvider(name: ProviderName): MusicProvider {
-	return providers[name];
+	switch (name) {
+		case 'spotify':
+			return spotifyProvider;
+		case 'youtube':
+			return youtubeProvider;
+	}
 }
 
 export function isProviderName(value: unknown): value is ProviderName {
-	return value === 'spotify' || value === 'youtube';
+	return PROVIDER_NAMES.includes(value as ProviderName);
 }

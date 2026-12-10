@@ -1,9 +1,11 @@
 import prisma from '@/app/lib/prisma';
 import {
+	extractRunErrorMessage,
 	getInngestRunStatus,
 	getInngestEventRuns,
 	normalizeRun,
 } from '@/app/lib/inngest';
+import { getSessionUserId } from '@/app/lib/session';
 
 type ReconcileResponse = {
 	status?:
@@ -26,10 +28,11 @@ type ReconcileResponse = {
 };
 
 export async function POST(req: Request) {
-	const { userId, generatedPlaylistId } = await req.json();
+	const { generatedPlaylistId } = await req.json();
+	const userId = getSessionUserId(req);
 
 	if (!userId) {
-		return Response.json({ error: 'userId is required' }, { status: 400 });
+		return Response.json({ error: 'Not signed in' }, { status: 401 });
 	}
 
 	const whereClause = generatedPlaylistId
@@ -114,7 +117,7 @@ export async function POST(req: Request) {
       });
 		} else if (status === 'Failed') {
       await applyTerminalState(record, 'Failed', updated, {
-        errorMessage: extractErrorMessage(raw),
+        errorMessage: extractRunErrorMessage(raw) ?? 'Generation failed',
       });
     }
   }
@@ -124,25 +127,6 @@ export async function POST(req: Request) {
 	}
 
 	return Response.json(response);
-}
-
-function extractErrorMessage(raw: Record<string, unknown> | undefined): string {
-	if (!raw) return 'Generation failed';
-
-	if (typeof raw.errorMessage === 'string' && raw.errorMessage) {
-		return raw.errorMessage;
-	}
-
-	const error = raw.error;
-	if (
-		error &&
-		typeof error === 'object' &&
-		typeof (error as { message?: unknown }).message === 'string'
-	) {
-		return (error as { message: string }).message;
-	}
-
-	return 'Generation failed';
 }
 
 async function applyTerminalState(

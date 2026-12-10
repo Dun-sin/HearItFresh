@@ -19,7 +19,7 @@ model User {
   history             Json?
   generatedSongIds    String[]
   generatedPlaylists  GeneratedPlaylist[]
-  youtubeConnection   YoutubeConnection?
+  connections         ProviderConnection[]
 
   @@map("users")
 }
@@ -62,6 +62,8 @@ model GeneratedPlaylist {
   sourcePlaylistId String?        @map("source_playlist_id")
   inngestRunId    String?         @map("inngest_run_id")
   provider        String          @default("spotify") @map("provider")
+  ownedByUser     Boolean         @default(false) @map("owned_by_user")
+  replacedAt      DateTime?       @map("replaced_at")
   event           Json?
   status          String          @default("pending")
   seeds           Json?
@@ -75,16 +77,19 @@ model GeneratedPlaylist {
   @@index([userId, sourcePlaylistId])
 }
 
-model YoutubeConnection {
-  id           String   @id @default(cuid())
-  userId       String   @unique @map("user_id")
-  user         User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
-  accessToken  String   @map("access_token")
-  refreshToken String   @map("refresh_token")
-  expiresAt    DateTime @map("expires_at")
-  scope        String?
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+model ProviderConnection {
+  id             String   @id @default(cuid())
+  userId         String   @map("user_id")
+  user           User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  provider          String
+  providerAccountId String?  @map("provider_account_id")
+  accessToken       String   @map("access_token")
+  refreshToken      String   @map("refresh_token")
+  expiresAt         DateTime @map("expires_at")
+  scope             String?
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
 
-  @@map("youtube_connections")
+  @@unique([userId, provider])
+  @@map("provider_connections")
 }

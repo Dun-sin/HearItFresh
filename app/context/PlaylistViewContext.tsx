@@ -43,8 +43,9 @@ export const PlaylistViewProvider: React.FC<{ children: React.ReactNode }> = ({
 	children,
 }) => {
 	const { playListData } = useGeneralState();
-	const { user, youtubeGuestCredentials } = useAuth();
+	const { user, guestCredentialsFor } = useAuth();
 	const provider = playListData.provider ?? 'spotify';
+	const guestCredentials = guestCredentialsFor(provider);
 	const link =
 		provider === 'youtube'
 			? extractYoutubePlaylistId(playListData.link)
@@ -69,7 +70,7 @@ export const PlaylistViewProvider: React.FC<{ children: React.ReactNode }> = ({
 
 	const getTracks = useCallback(async () => {
 		// auth restores asynchronously, so skip until there's a token to send
-		if (provider === 'youtube' && !user?.user_id && !youtubeGuestCredentials) {
+		if (provider === 'youtube' && !user?.user_id && !guestCredentials) {
 			return;
 		}
 
@@ -80,9 +81,7 @@ export const PlaylistViewProvider: React.FC<{ children: React.ReactNode }> = ({
 				false,
 				provider,
 				user?.user_id,
-				!user?.user_id && provider === 'youtube'
-					? youtubeGuestCredentials
-					: undefined,
+				guestCredentials,
 			);
 
 			if (!Array.isArray(data)) {
@@ -99,10 +98,12 @@ export const PlaylistViewProvider: React.FC<{ children: React.ReactNode }> = ({
 
 			setTracks(fetchedTracks);
 			setShowingTracks(fetchedTracks);
+		} catch (err) {
+			console.error('Failed to load playlist tracks:', err);
 		} finally {
 			setIsFetchingTracks(false);
 		}
-	}, [link, provider, user?.user_id, youtubeGuestCredentials]);
+	}, [link, provider, user?.user_id, guestCredentials]);
 
 	useEffect(() => {
 		(async () => {
@@ -154,10 +155,7 @@ export const PlaylistViewProvider: React.FC<{ children: React.ReactNode }> = ({
 				playlistId: link,
 				trackIds: tracksToRemove,
 				userId: user?.user_id,
-				youtubeGuestCredentials:
-					!user?.user_id && provider === 'youtube'
-						? youtubeGuestCredentials
-						: undefined,
+				guestCredentials,
 			});
 		} catch (err) {
 			console.error('Failed to remove playlist tracks:', err);
@@ -173,7 +171,7 @@ export const PlaylistViewProvider: React.FC<{ children: React.ReactNode }> = ({
 		provider,
 		link,
 		user?.user_id,
-		youtubeGuestCredentials,
+		guestCredentials,
 		getTracks,
 	]);
 
