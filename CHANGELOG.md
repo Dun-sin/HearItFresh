@@ -1,3 +1,11 @@
+# [1.68.0](https://github.com/Dun-sin/HearItFresh/compare/v1.67.0...v1.68.0) (2026-12-11)
+
+
+### Features
+
+* enhance weekly mix functionality with first run handling and improved playlist logic ([42e1eab](https://github.com/Dun-sin/HearItFresh/commit/42e1eab1aa132ddbfec44806a8c00f960badc8a2))
+* implement balanced audio scoring and playlist selection logic ([158d4e7](https://github.com/Dun-sin/HearItFresh/commit/158d4e721126febf02a84ccc5dd22fbb0adfdf1b))
+
 # [1.67.0](https://github.com/Dun-sin/HearItFresh/compare/v1.66.0...v1.67.0) (2026-12-11)
 
 
