@@ -11,6 +11,8 @@ import { useAuth } from '@/app/context/authContext';
 import { useHistory } from '@/app/context/HistoryContext';
 import { useLoading } from '@/app/context/loadingContext';
 import { addToUrl } from '@/app/lib/clientUtils';
+import { isListeningSourceId } from '@/app/lib/helpers';
+import { isWeeklySourceId } from '@/app/lib/weekly';
 import { useGeneralState } from '@/app/context/generalStateContext';
 
 const HistorySkeletonRow = () => (
@@ -82,8 +84,25 @@ const History = () => {
 					}),
 				)
 				?.sort(
-					(a: { lastUsed: Date }, b: { lastUsed: Date }) =>
-						b.lastUsed.getTime() - a.lastUsed.getTime(),
+					(
+						a: {
+							text: string;
+							lastUsed: Date;
+							sourcePlaylist?: { id: string };
+						},
+						b: {
+							text: string;
+							lastUsed: Date;
+							sourcePlaylist?: { id: string };
+						},
+					) => {
+						const aId = a.sourcePlaylist?.id ?? a.text;
+						const bId = b.sourcePlaylist?.id ?? b.text;
+						const aPinned = isWeeklySourceId(aId) || isListeningSourceId(aId);
+						const bPinned = isWeeklySourceId(bId) || isListeningSourceId(bId);
+						if (aPinned !== bPinned) return aPinned ? -1 : 1;
+						return b.lastUsed.getTime() - a.lastUsed.getTime();
+					},
 				);
 
 			setHistory(data ?? []);

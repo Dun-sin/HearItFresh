@@ -21,6 +21,7 @@ import {
 import { MIN_ARTIST_SEEDS, MIN_SEEDS } from '@/app/lib/seedLimits';
 import useSeedSource from '@/app/hooks/useSeedSource';
 import { LibraryPlaylists, ListeningSource, SeedSourceTabs } from './SeedSources';
+import WeeklySource from './WeeklySource';
 
 const UNSELECTED_CLASS =
 	'bg-surface hover:bg-surface-elevated ring-1 ring-inset ring-line/[0.06]';
@@ -179,6 +180,7 @@ const PlaylistInput = () => {
 
 	const showConnectHint =
 		isAuthHydrated &&
+		source !== 'weekly' &&
 		extractedSongs.length === 0 &&
 		(!spotifyConnected || !youtubeConnected);
 
@@ -230,6 +232,7 @@ const PlaylistInput = () => {
 					</div>
 					<SeedSourceTabs source={source} onChange={setSeedSource} />
 					{source === 'listening' && <ListeningSource />}
+					{source === 'weekly' && <WeeklySource />}
 					{source === 'library' && <LibraryPlaylists />}
 					{source === 'link' && linkSection}
 				</div>
@@ -239,7 +242,7 @@ const PlaylistInput = () => {
 
 			{connectHint}
 
-			{extractedSongs.length > 0 && (
+			{source !== 'weekly' && extractedSongs.length > 0 && (
 				/* Concentric tray: outer 20px (32 - 12), padding 8px -> inner cards 12px */
 				<div className='animate-panel-enter flex flex-col gap-3 rounded-[20px] bg-surface-subtle p-2'>
 					<div className='flex flex-wrap items-start justify-between gap-2 px-2 pt-2'>

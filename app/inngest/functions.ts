@@ -5,8 +5,10 @@ import {
 import { getProvider } from '../lib/providers';
 import {
 	discardUnwritableUserPlaylist,
+	getWeeklyListeningData,
 	isAuthRejection,
 	replaceSpotifyPlaylist,
+	SpotifyNotConnectedError,
 } from '../lib/providers/spotify';
 import type {
 	ProviderAuthCtx,
@@ -23,17 +25,29 @@ import {
 import { spotifyErrors } from '../lib/retry';
 import {
 	addGeneratedSongsForUser,
+	addUserHistory,
 	markSpotifyPlaylistReplaced,
 } from '../lib/db';
 import { buildArtistPlaylistName } from '../lib/helpers';
 import { validateGenerationRequest } from '../lib/generatePlaylist/validate';
+import { MIN_SEEDS } from '../lib/seedLimits';
+import {
+	WEEKLY_ACTIVITY_MIN_MATCHES,
+	WEEKLY_MAX_CONSECUTIVE_SKIPS,
+	WEEKLY_SOURCE_ID,
+	WEEKLY_SOURCE_NAME,
+	applyUserSettingsToWeeklyOptions,
+	countWeeklyActivityMatches,
+	pickCohesiveWeeklySeeds,
+	type StoredWeeklyOptions,
+} from '../lib/weekly';
 
+type OwnedPlaylist = { id: string; name: string };
 const USER_PLAYLIST_UNWRITABLE =
 	"Spotify rejected the user's token while adding tracks to their own playlist";
 const STALE_PLAYLIST_BATCH_SIZE = 25;
 const SPOTIFY_PLAYLIST_PAGE_SIZE = 50;
-
-type OwnedPlaylist = { id: string; name: string };
+const WEEKLY_STAGGER_MS = 2 * 60 * 1000;
 
 export const generatePlaylist = inngest.createFunction(
 	{
@@ -460,5 +474,303 @@ export const cleanupStalePlaylists = inngest.createFunction(
 		}
 
 		return summary;
+	},
+);
+
+export const scheduleWeeklyMixes = inngest.createFunction(
+	{ id: 'schedule-weekly-mixes' },
+	[{ cron: '0 6 * * 1' }, { event: 'weekly/schedule' }],
+	async ({ step }) => {
+		const mixes = await step.run('load-enabled-weekly-mixes', async () =>
+			prisma.weeklyMix.findMany({
+				where: { enabled: true },
+				select: { id: true, userId: true },
+				orderBy: { createdAt: 'asc' },
+			}),
+		);
+
+		if (mixes.length === 0) return { scheduled: 0 };
+
+		const now = Date.now();
+		await step.sendEvent(
+			'fan-out-weekly-runs',
+			mixes.map((mix, index) => ({
+				name: 'weekly/run',
+				data: {
+					weeklyMixId: mix.id,
+					userId: mix.userId,
+					immediate: false,
+				},
+				ts: now + index * WEEKLY_STAGGER_MS,
+			})),
+		);
+
+		return { scheduled: mixes.length };
+	},
+);
+
+async function pauseUserWeeklyMixesForAuth(userId: string) {
+	await prisma.weeklyMix.updateMany({
+		where: { userId, enabled: true },
+		data: { enabled: false, pausedReason: 'reconnect_required' },
+	});
+}
+
+export const runWeeklyMix = inngest.createFunction(
+	{
+		id: 'run-weekly-mix',
+		timeouts: { finish: '5m' },
+		concurrency: { limit: 2 },
+	},
+	{ event: 'weekly/run' },
+	async ({ event, step }) => {
+		const weeklyMixId = event.data?.weeklyMixId as string | undefined;
+		const immediate = Boolean(event.data?.immediate);
+		if (!weeklyMixId) {
+			throw new NonRetriableError('Missing weeklyMixId');
+		}
+
+		const mix = await step.run('load-weekly-mix', () =>
+			prisma.weeklyMix.findUnique({
+				where: { id: weeklyMixId },
+				include: { user: { select: { settings: true } } },
+			}),
+		);
+		if (!mix || !mix.enabled) {
+			return { status: 'skipped', reason: 'disabled_or_missing' };
+		}
+
+		const listeningResult = await step.run(
+			'fetch-listening-and-check-activity',
+			async () => {
+				try {
+					const data = await getWeeklyListeningData({ userId: mix.userId });
+					return { authLost: false as const, data };
+				} catch (err) {
+					if (err instanceof SpotifyNotConnectedError || isAuthRejection(err)) {
+						await pauseUserWeeklyMixesForAuth(mix.userId);
+						return { authLost: true as const };
+					}
+					rethrowIfRateLimited(err);
+					throw err;
+				}
+			},
+		);
+
+		if (listeningResult.authLost) {
+			return { status: 'paused', reason: 'reconnect_required' };
+		}
+
+		const { data: listening } = listeningResult;
+
+		if (!immediate && mix.lastTrackIds.length > 0) {
+			const matches = countWeeklyActivityMatches(
+				mix.lastTrackIds,
+				listening.activityTrackIds,
+			);
+			if (matches < WEEKLY_ACTIVITY_MIN_MATCHES) {
+				const nextSkips = mix.consecutiveSkips + 1;
+				const optedOut = nextSkips >= WEEKLY_MAX_CONSECUTIVE_SKIPS;
+				await step.run('record-weekly-skip', () =>
+					prisma.weeklyMix.update({
+						where: { id: mix.id },
+						data: {
+							consecutiveSkips: nextSkips,
+							lastSkippedAt: new Date(),
+							...(optedOut
+								? { enabled: false, pausedReason: 'inactive' }
+								: {}),
+						},
+					}),
+				);
+				return {
+					status: optedOut ? 'opted_out' : 'skipped',
+					matches,
+					consecutiveSkips: nextSkips,
+				};
+			}
+		}
+
+		const stored = (mix.options ?? {}) as unknown as StoredWeeklyOptions;
+		const generationOptions = applyUserSettingsToWeeklyOptions(
+			stored.generationOptions ?? { isNotPopular: false, isDifferent: false },
+			mix.user.settings,
+		);
+		const artist = stored.artist ?? null;
+
+		const pickedSeeds = pickCohesiveWeeklySeeds(
+			listening.shortTerm,
+			listening.mediumTerm,
+			mix.lastSeedIds,
+		);
+
+		if (!artist && pickedSeeds.length < MIN_SEEDS) {
+			return { status: 'skipped', reason: 'not_enough_listening_history' };
+		}
+
+		const result = await step.run('generate-weekly-tracks', async () => {
+			if (artist) {
+				return await generateArtistPlaylist(
+					artist,
+					pickedSeeds,
+					mix.userId,
+					'spotify',
+					undefined,
+					undefined,
+					generationOptions,
+				);
+			}
+			return await generateSeedPlaylist(
+				pickedSeeds,
+				generationOptions,
+				mix.userId,
+				'spotify',
+			);
+		});
+
+		if (!result.tracks?.length) {
+			throw new Error(result.error || 'Failed to generate weekly tracks');
+		}
+
+		const dateLabel = new Date().toLocaleDateString('en-US', {
+			month: 'short',
+			day: 'numeric',
+		});
+		const description = `Updated ${dateLabel} by HearItFresh Weekly — save your favorites before next week`;
+		const authCtx: ProviderAuthCtx = { userId: mix.userId };
+
+		const written = await step.run('write-weekly-playlist', async () => {
+			if (mix.playlistId) {
+				const replaced = await replaceSpotifyPlaylist(
+					mix.playlistId,
+					mix.name,
+					description,
+					result.tracks,
+					authCtx,
+				);
+				if (replaced.status === 'replaced') {
+					return {
+						authLost: false as const,
+						replacedExisting: true,
+						playlist: replaced.playlist,
+					};
+				}
+				if (replaced.status === 'userAccountFailed') {
+					await pauseUserWeeklyMixesForAuth(mix.userId);
+					return { authLost: true as const };
+				}
+			}
+
+			const created = await getProvider('spotify').createPlaylist(
+				mix.name,
+				description,
+				authCtx,
+			);
+			if ('isError' in created) {
+				if (isAuthRejection(created.err)) {
+					await pauseUserWeeklyMixesForAuth(mix.userId);
+					return { authLost: true as const };
+				}
+				throwPlaylistCreationError(created.err);
+			}
+
+			if (!created.ownedByUser) {
+				await pauseUserWeeklyMixesForAuth(mix.userId);
+				return { authLost: true as const };
+			}
+
+			try {
+				await getProvider('spotify').addTracksToPlaylist(
+					result.tracks,
+					created.externalId,
+					authCtx,
+				);
+			} catch (err) {
+				if (isAuthRejection(err)) {
+					await discardUnwritableUserPlaylist(created.externalId, authCtx);
+					await pauseUserWeeklyMixesForAuth(mix.userId);
+					return { authLost: true as const };
+				}
+				rethrowIfRateLimited(err);
+				throw err;
+			}
+
+			return {
+				authLost: false as const,
+				replacedExisting: false,
+				playlist: created,
+			};
+		});
+
+		if (written.authLost) {
+			return { status: 'paused', reason: 'reconnect_required' };
+		}
+
+		const { playlist, replacedExisting } = written;
+		const trackIds = result.tracks.map((t) => t.externalId);
+		const sourceId = WEEKLY_SOURCE_ID;
+
+		await step.run('persist-weekly-result', async () => {
+			await addGeneratedSongsForUser(mix.userId, trackIds, 'spotify');
+
+			const now = new Date();
+			await prisma.weeklyMix.update({
+				where: { id: mix.id },
+				data: {
+					playlistId: playlist.externalId,
+					playlistLink: playlist.link,
+					lastTrackIds: trackIds,
+					lastSeedIds: pickedSeeds.map((s) => s.id),
+					lastRunAt: now,
+					consecutiveSkips: 0,
+					pausedReason: null,
+				},
+			});
+
+			const createdRecord = await (prisma.generatedPlaylist.create as any)({
+				data: {
+					userId: mix.userId,
+					sourcePlaylistId: sourceId,
+					playlistId: playlist.externalId,
+					playlistName: mix.name,
+					playlistLink: playlist.link,
+					provider: 'spotify',
+					ownedByUser: true,
+					status: 'completed',
+					seeds: pickedSeeds,
+					completedAt: now,
+					event: {
+						name: 'weekly/run',
+						data: {
+							options: generationOptions,
+							...(artist
+								? { artistName: artist.name, artistImage: artist.image }
+								: {}),
+						},
+					},
+				},
+			});
+
+			if (replacedExisting) {
+				await markSpotifyPlaylistReplaced(
+					mix.userId,
+					playlist.externalId,
+					createdRecord.id,
+				);
+			}
+
+			await addUserHistory(mix.userId, sourceId, {
+				id: sourceId,
+				name: WEEKLY_SOURCE_NAME,
+				provider: 'spotify',
+			});
+		});
+
+		return {
+			status: 'completed',
+			playlistId: playlist.externalId,
+			link: playlist.link,
+			replacedExisting,
+		};
 	},
 );

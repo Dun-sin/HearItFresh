@@ -17,9 +17,11 @@ model User {
   displayName         String               @map("display_name")
   profileImageUrl     String?              @map("profile_image_url")
   history             Json?
+  settings            Json?
   generatedSongIds    String[]
   generatedPlaylists  GeneratedPlaylist[]
   connections         ProviderConnection[]
+  weeklyMixes         WeeklyMix[]
 
   @@map("users")
 }
@@ -92,4 +94,29 @@ model ProviderConnection {
 
   @@unique([userId, provider])
   @@map("provider_connections")
+}
+
+model WeeklyMix {
+  id               String    @id @default(cuid())
+  userId           String    @map("user_id")
+  user             User      @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  optionsKey       String    @map("options_key")
+  name             String
+  options          Json
+  enabled          Boolean   @default(true)
+  pausedReason     String?   @map("paused_reason")
+  consecutiveSkips Int       @default(0) @map("consecutive_skips")
+  playlistId       String?   @map("playlist_id")
+  playlistLink     String?   @map("playlist_link")
+  lastTrackIds     String[]  @default([]) @map("last_track_ids")
+  lastSeedIds      String[]  @default([]) @map("last_seed_ids")
+  lastRunAt        DateTime? @map("last_run_at")
+  lastSkippedAt    DateTime? @map("last_skipped_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@unique([userId, optionsKey])
+  @@index([userId])
+  @@index([enabled])
+  @@map("weekly_mixes")
 }

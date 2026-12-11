@@ -102,6 +102,7 @@ const SubmitButton = () => {
 		setSeedSource,
 		seedRequest,
 		clearSeedRequest,
+		bumpWeeklyRefresh,
 	} = useInput();
 	const { source: seedSource } = useSeedSource();
 	const { setHistory } = useHistory();
@@ -180,6 +181,7 @@ const SubmitButton = () => {
 	>(null);
 	const [replacePromptPlaylist, setReplacePromptPlaylist] =
 		useState<LastOwnedSpotifyPlaylist | null>(null);
+	const [savingWeekly, setSavingWeekly] = useState(false);
 	const seenListeningIdsRef = useRef<Set<string>>(new Set());
 
 	// Terminal state flags
@@ -1284,7 +1286,41 @@ const SubmitButton = () => {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [seedRequest]);
 
+	const handleSaveWeeklyMix = async () => {
+		if (!user?.user_id || savingWeekly) return;
+		setSavingWeekly(true);
+		try {
+			await axios.post('/api/weekly', {
+				options: {
+					isNotPopular: isNotPopularArtists,
+					isDifferent: isDifferentTypesOfArtists,
+					isDifferentSound: isDifferentSound || undefined,
+					ignoreGenre: ignoreGenre || undefined,
+					themeFilters,
+					paceMix: paceMix ?? undefined,
+					soundMix: isDifferentSound ? undefined : (soundMix ?? undefined),
+					yearRange: hasYearRange(yearRange) ? yearRange : undefined,
+				},
+			});
+			bumpWeeklyRefresh();
+			void refreshHistory();
+			toast.success(
+				'Weekly mix saved — generating your first playlist now!',
+			);
+		} catch (err: any) {
+			toast.error(
+				err?.response?.data?.error || 'Could not save Weekly mix.',
+			);
+		} finally {
+			setSavingWeekly(false);
+		}
+	};
+
 	const handleSubmit = async () => {
+		if (seedSource === 'weekly') {
+			await handleSaveWeeklyMix();
+			return;
+		}
 		if (extractedSongs.length > 0 || themesOnly) {
 			handleSeedPlaylistGeneration();
 			return;
@@ -1325,16 +1361,25 @@ const SubmitButton = () => {
 	// when a playlist has been uploaded and fewer than 5 songs
 	// are selected (0-4), or fewer than 4 seeds include artists,
 	// the button should be disabled and greyed out.
-	const isBlocked = artistStatus
-		? !canGenerateArtistPlaylist(artistStatus)
-		: extractedSongs.length > 0 &&
-			(selectedSeedIds.size < MIN_SEEDS || !hasEnoughArtistSeeds);
+	const isWeeklyTab = seedSource === 'weekly';
+	const isBlocked = isWeeklyTab
+		? savingWeekly || !user?.user_id
+		: artistStatus
+			? !canGenerateArtistPlaylist(artistStatus)
+			: extractedSongs.length > 0 &&
+				(selectedSeedIds.size < MIN_SEEDS || !hasEnoughArtistSeeds);
 
 	const btnClass = isBlocked ? 'bg-gray-400 text-lightest' : undefined;
+	const btnText = isWeeklyTab
+		? savingWeekly
+			? 'Saving weekly mix…'
+			: 'Save weekly mix'
+		: undefined;
 
 	return (
 		<>
-			{artistStatus &&
+			{!isWeeklyTab &&
+				artistStatus &&
 				artistStatus.kind !== 'ready' &&
 				selectedArtist &&
 				!loading &&
@@ -1357,6 +1402,7 @@ const SubmitButton = () => {
 						selectedSeedIds.size >= MIN_SEEDS &&
 						hasEnoughArtistSeeds)
 				}
+				btnText={btnText}
 				btnClass={btnClass}
 				disabled={isBlocked}
 				startedAt={generationStartedAt}

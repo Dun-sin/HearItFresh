@@ -3,6 +3,11 @@ import {
 	isListeningSourceId,
 	LISTENING_SOURCE_NAME,
 } from '@/app/lib/helpers';
+import {
+	formatYearRangeLabel,
+	isWeeklySourceId,
+	WEEKLY_SOURCE_NAME,
+} from '@/app/lib/weekly';
 
 import DeleteButton from './DeleteButton';
 import ScrollFade from '../ScrollFade';
@@ -42,9 +47,12 @@ const HistoryCard = ({
 	const [isExpanded, setIsExpanded] = useState(false);
 	const playlistId = sourcePlaylist?.id ?? text;
 	const isListening = isListeningSourceId(playlistId);
+	const isWeekly = isWeeklySourceId(playlistId);
 	const playlistName = isListening
 		? (sourcePlaylist?.name ?? LISTENING_SOURCE_NAME)
-		: (sourcePlaylist?.name ?? text);
+		: isWeekly
+			? WEEKLY_SOURCE_NAME
+			: (sourcePlaylist?.name ?? text);
 	const playlistArt =
 		sourcePlaylist?.imageUrl ?? fallbackPlaylistArtwork(playlistName);
 	const playlistTrackCount = sourcePlaylist?.totalTracks;
@@ -69,10 +77,14 @@ const HistoryCard = ({
 						hasGeneratedPlaylists ? 'cursor-pointer' : 'cursor-default'
 					}`}>
 					<div className='relative shrink-0'>
-						{isListening ? (
+						{isListening || isWeekly ? (
 							<div className='flex h-12 w-12 items-center justify-center rounded-[12px] bg-brand/15 text-brand'>
 								<Icon
-									icon='material-symbols:headphones-rounded'
+									icon={
+										isWeekly
+											? 'material-symbols:event-repeat-rounded'
+											: 'material-symbols:headphones-rounded'
+									}
 									className='h-6 w-6'
 								/>
 							</div>
@@ -121,22 +133,23 @@ const HistoryCard = ({
 					</div>
 				</button>
 
-				{/* Fixed 3-slot action layout: identical button coordinates on every row */}
 				<div className='flex shrink-0 items-center gap-2'>
-					<button
-						type='button'
-						onClick={() =>
-							startFromPlaylist(playlistId, sourceProvider ?? 'spotify')
-						}
-						disabled={isReuseDisabled}
-						title='Load this playlist and pick your own seeds'
-						className='inline-flex h-8 w-16 items-center justify-center gap-1 rounded-[12px] bg-brand/15 text-t-sm font-semibold text-brand transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-brand hover:text-white active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50'>
-						<Icon
-							icon='material-symbols:music-note-rounded'
-							className='h-3.5 w-3.5 shrink-0'
-						/>
-						<span>Use</span>
-					</button>
+					{!isWeekly && (
+						<button
+							type='button'
+							onClick={() =>
+								startFromPlaylist(playlistId, sourceProvider ?? 'spotify')
+							}
+							disabled={isReuseDisabled}
+							title='Load this playlist and pick your own seeds'
+							className='inline-flex h-8 w-16 items-center justify-center gap-1 rounded-[12px] bg-brand/15 text-t-sm font-semibold text-brand transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-brand hover:text-white active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50'>
+							<Icon
+								icon='material-symbols:music-note-rounded'
+								className='h-3.5 w-3.5 shrink-0'
+							/>
+							<span>Use</span>
+						</button>
+					)}
 
 					{hasGeneratedPlaylists ? (
 						<button
@@ -235,6 +248,8 @@ const GeneratedPlaylistBlock = ({
 	const optionTags = [
 		options?.isNotPopular ? 'Less popular artists' : null,
 		options?.isDifferent ? 'Different genre' : null,
+		options?.isDifferentSound ? 'Different sound' : null,
+		formatYearRangeLabel(options?.yearRange),
 	].filter(Boolean) as string[];
 
 	return (

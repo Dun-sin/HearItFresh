@@ -5,6 +5,7 @@ import { SpotifyTrack, HistoryKind } from '@/app/types';
 import type { ProviderName } from '../providers/types';
 import { compareGeneratedPlaylists, interleaveBySeed } from '../utils';
 import { isListeningSourceId, LISTENING_SOURCE_NAME } from '../helpers';
+import { isWeeklySourceId, WEEKLY_SOURCE_NAME } from '../weekly';
 import prisma from '../prisma';
 import { Song } from '../../generated/prisma';
 import { getProvider, isProviderName } from '../providers';
@@ -248,7 +249,8 @@ export async function getUserHistory(
 
 		const sourcePlaylistDetails = await Promise.all(
 			sourcePlaylistIds.map(async (id) => {
-				if (isListeningSourceId(id)) return [id, null] as const;
+				if (isListeningSourceId(id) || isWeeklySourceId(id))
+					return [id, null] as const;
 				try {
 					const details = await getProvider(
 						sourceProviderById.get(id) ?? 'spotify',
@@ -301,7 +303,9 @@ export async function getUserHistory(
 							id: sourcePlaylistId,
 							name: isListeningSourceId(sourcePlaylistId)
 								? LISTENING_SOURCE_NAME
-								: entry.text,
+								: isWeeklySourceId(sourcePlaylistId)
+									? WEEKLY_SOURCE_NAME
+									: entry.text,
 						}),
 						provider: sourceProviderById.get(sourcePlaylistId) ?? 'spotify',
 						...(sourcePlaylistDetails?.imageUrl
@@ -315,6 +319,11 @@ export async function getUserHistory(
 				};
 			})
 			.sort((a, b) => {
+				const aId = a.sourcePlaylist?.id ?? a.text;
+				const bId = b.sourcePlaylist?.id ?? b.text;
+				const aPinned = isWeeklySourceId(aId) || isListeningSourceId(aId);
+				const bPinned = isWeeklySourceId(bId) || isListeningSourceId(bId);
+				if (aPinned !== bPinned) return aPinned ? -1 : 1;
 				const aDate = new Date(a.lastUsed).getTime();
 				const bDate = new Date(b.lastUsed).getTime();
 				return bDate - aDate;

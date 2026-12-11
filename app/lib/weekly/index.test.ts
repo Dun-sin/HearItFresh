@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import {
+	applyUserSettingsToWeeklyOptions,
+	buildWeeklyMixName,
+	buildWeeklyOptionsKey,
+	countWeeklyActivityMatches,
+	pickCohesiveWeeklySeeds,
+	type WeeklyCandidateTrack,
+} from '.';
+
+const t = (id: string, artist: string, name = `Track ${id}`): WeeklyCandidateTrack => ({
+	id,
+	name,
+	artist: [artist],
+});
+
+describe('weekly options key & naming', () => {
+	it('produces the same key for identical Options regardless of extra fields', () => {
+		expect(
+			buildWeeklyOptionsKey({ isNotPopular: true, yearRange: { from: 2010, to: 2019 } }),
+		).toBe(
+			buildWeeklyOptionsKey({
+				isNotPopular: true,
+				isDifferentSound: false,
+				artist: null,
+				yearRange: { from: 2010, to: 2019 },
+			}),
+		);
+	});
+
+	it('differentiates distinct Options combinations', () => {
+		const base = buildWeeklyOptionsKey({});
+		const nonPop = buildWeeklyOptionsKey({ isNotPopular: true });
+		const diffSound = buildWeeklyOptionsKey({ isDifferentSound: true });
+		const artist = buildWeeklyOptionsKey({ artist: { id: 'a1', name: 'Drake' } });
+		const years = buildWeeklyOptionsKey({ yearRange: { from: 2015 } });
+
+		expect(new Set([base, nonPop, diffSound, artist, years]).size).toBe(5);
+	});
+
+	it('formats readable weekly mix names', () => {
+		expect(buildWeeklyMixName({})).toBe('HearItFresh Weekly');
+		expect(
+			buildWeeklyMixName({
+				isNotPopular: true,
+				yearRange: { from: 2010, to: 2019 },
+			}),
+		).toBe('HearItFresh Weekly · Less popular · 2010–2019');
+		expect(
+			buildWeeklyMixName({
+				artist: { id: 'a1', name: 'PVRIS' },
+				isDifferentSound: true,
+			}),
+		).toBe('HearItFresh Weekly · PVRIS · Different sound');
+	});
+});
+
+describe('pickCohesiveWeeklySeeds', () => {
+	it('prioritizes short-term tracks with repeated artist habits and caps per artist at 2', () => {
+		const shortTerm = [
+			t('1', 'ArtistA'),
+			t('2', 'ArtistA'),
+			t('3', 'ArtistA'),
+			t('4', 'ArtistB'),
+			t('5', 'ArtistB'),
+			t('6', 'ArtistC'),
+			t('7', 'ArtistD'),
+			t('8', 'ArtistE'),
+		];
+		const picked = pickCohesiveWeeklySeeds(shortTerm, [], [], 6);
+		expect(picked).toHaveLength(6);
+		expect(picked.filter((x) => x.artist[0] === 'ArtistA')).toHaveLength(2);
+		expect(picked.filter((x) => x.artist[0] === 'ArtistB')).toHaveLength(2);
+	});
+
+	it('rotates away from last week seeds when other strong short-term tracks exist', () => {
+		const shortTerm = [
+			t('1', 'A'),
+			t('2', 'B'),
+			t('3', 'C'),
+			t('4', 'D'),
+			t('5', 'E'),
+			t('6', 'F'),
+			t('7', 'G'),
+		];
+		const picked = pickCohesiveWeeklySeeds(shortTerm, [], ['1', '2'], 5);
+		const ids = picked.map((x) => x.id);
+		expect(ids).toContain('3');
+		expect(ids).toContain('4');
+		expect(ids).toContain('5');
+		expect(ids).toContain('6');
+	});
+});
+
+describe('applyUserSettingsToWeeklyOptions', () => {
+	const stored = {
+		isNotPopular: true,
+		isDifferent: false,
+		isDifferentSound: true,
+		yearRange: { from: 2010 },
+		ignoreGenre: true,
+		themeFilters: { grief: 'restrict' as const },
+		paceMix: { fast: 70 },
+	};
+
+	it('keeps the snapshot when the user has never saved settings', () => {
+		expect(applyUserSettingsToWeeklyOptions(stored, null)).toBe(stored);
+	});
+
+	it('replaces snapshotted settings with live ones but keeps mix identity', () => {
+		expect(
+			applyUserSettingsToWeeklyOptions(stored, {
+				themeFilters: {},
+				paceMix: null,
+				soundMix: { similar: 40 },
+				ignoreGenre: false,
+			}),
+		).toEqual({
+			isNotPopular: true,
+			isDifferent: false,
+			isDifferentSound: true,
+			yearRange: { from: 2010 },
+		});
+	});
+});
+
+describe('countWeeklyActivityMatches', () => {
+	it('counts unique overlaps between last week tracks and recent listening signals', () => {
+		expect(
+			countWeeklyActivityMatches(
+				['t1', 't2', 't3', 't4', 't5', 't6'],
+				['t2', 't4', 't6', 't99', 't2'],
+			),
+		).toBe(3);
+	});
+});
