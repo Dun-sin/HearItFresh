@@ -47,6 +47,7 @@ import {
 } from '../audio/persist';
 import {
 	DIFFERENT_SOUND_MAX_SIMILARITY,
+	balanceBySeedSound,
 	blendLyricAndAudioRank,
 	filterDifferentSound,
 	hasSoundMix,
@@ -187,6 +188,9 @@ const rankOf = (t: Score) =>
 	blendLyricAndAudioRank(t.maxScore + HIT_BONUS * t.hitRatio, t.audioScore);
 
 export const byRankDesc = (a: Score, b: Score) => rankOf(b) - rankOf(a);
+
+const balancedRank = <T extends Score>(tracks: T[]): T[] =>
+	balanceBySeedSound(tracks, rankOf);
 
 export const toRef = ({ provider, externalId }: RankedRef): ProviderTrackRef => ({
 	provider,
@@ -506,7 +510,7 @@ function pickPacedTracks<T extends RankedRef>(
 	paceMix: PaceMix,
 	preserveOrder: boolean = false,
 ): T[] {
-	const ranked = capPerArtist(preserveOrder ? refs : [...refs].sort(byRankDesc));
+	const ranked = capPerArtist(preserveOrder ? refs : balancedRank(refs));
 	return pickPaceMix(ranked, paceMix, PLAYLIST_SIZE);
 }
 
@@ -547,13 +551,13 @@ export function selectForResolve(
 		: existing;
 
 	if (!hasPaceMix(paceMix)) {
-		return scored.slice(
+		return balancedRank(scored).slice(
 			0,
 			Math.max(PLAYLIST_SIZE - eligibleExisting.length, 0) + RESOLVE_HEADROOM,
 		);
 	}
 
-	const eligible = capPerArtist(scored);
+	const eligible = capPerArtist(balancedRank(scored));
 	const target = paceTargets(PLAYLIST_SIZE, paceMix);
 	const take = (pace: Pace) => {
 		const need =
@@ -608,6 +612,7 @@ export async function resolveSpotifyTracksToRefs(
 		audioScore: c.audioScore,
 		mertScore: c.mertScore,
 		clapScore: c.clapScore,
+		audioSeed: c.audioSeed,
 		pace: c.pace,
 		artistName: c.artistName,
 	});
@@ -718,7 +723,7 @@ export async function finalizeTracks(
 		? filterDifferentSound(refs, targetSize, HIT_BONUS)
 		: hasSoundMix(soundMix)
 			? pickAndInterleaveSoundMix(refs, soundMix, targetSize, HIT_BONUS)
-			: [...refs].sort(byRankDesc);
+			: balancedRank(refs);
 
 	const selected = hasPaceMix(paceMix)
 		? interleaveByPace(pickPacedTracks(pool, paceMix, hasCustomSoundOrder))

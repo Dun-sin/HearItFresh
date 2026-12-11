@@ -21,6 +21,16 @@ export type AudioScore = {
 	mertScore: number | null;
 	clapScore: number | null;
 	intensityGap: number | null;
+	/** Index of the seed whose sound this track matches best. */
+	audioSeed: number | null;
+};
+
+const NO_AUDIO_SCORE: AudioScore = {
+	audioScore: null,
+	mertScore: null,
+	clapScore: null,
+	intensityGap: null,
+	audioSeed: null,
 };
 
 /**
@@ -76,18 +86,11 @@ export function scoreAudioAgainstSeeds(
 	seedAudios: AudioEmbeddingPair[],
 	{ ignoreGenre = false }: ScoreAudioOptions = {},
 ): AudioScore {
-	if (!candidate || seedAudios.length === 0) {
-		return {
-			audioScore: null,
-			mertScore: null,
-			clapScore: null,
-			intensityGap: null,
-		};
-	}
+	if (!candidate || seedAudios.length === 0) return NO_AUDIO_SCORE;
 
 	let best: AudioScore | null = null;
 
-	for (const seed of seedAudios) {
+	for (const [seedIndex, seed] of seedAudios.entries()) {
 		const rawMert =
 			candidate.mert &&
 			seed.mert &&
@@ -130,18 +133,43 @@ export function scoreAudioAgainstSeeds(
 				mertScore,
 				clapScore,
 				intensityGap: gap,
+				audioSeed: seedIndex,
 			};
 		}
 	}
 
-	return (
-		best ?? {
-			audioScore: null,
-			mertScore: null,
-			clapScore: null,
-			intensityGap: null,
-		}
-	);
+	return best ?? NO_AUDIO_SCORE;
+}
+
+/**
+ * Groups tracks by the seed they sound most like and takes them round-robin,
+ * each group in rank order, so a seed whose sound is easy to match can't fill
+ * the top of the playlist. Tracks with no audio score form their own group.
+ */
+export function balanceBySeedSound<T extends { audioSeed?: number | null }>(
+	tracks: T[],
+	rankOf: (t: T) => number,
+): T[] {
+	const byRank = (a: T, b: T) => rankOf(b) - rankOf(a);
+	const groups = new Map<number, T[]>();
+	for (const track of [...tracks].sort(byRank)) {
+		const key = track.audioSeed ?? -1;
+		const group = groups.get(key);
+		if (group) group.push(track);
+		else groups.set(key, [track]);
+	}
+
+	const lists = [...groups.values()];
+	if (lists.length <= 1) return lists[0] ?? [];
+
+	const balanced: T[] = [];
+	const depth = Math.max(...lists.map((list) => list.length));
+	for (let i = 0; i < depth; i++) {
+		balanced.push(
+			...lists.flatMap((list) => (i < list.length ? [list[i]] : [])).sort(byRank),
+		);
+	}
+	return balanced;
 }
 
 /** Blends lyrics rank with sonic similarity; falls back to lyrics-only if audio is unavailable. */
@@ -176,7 +204,12 @@ export function hasSoundMix(mix?: SoundMix | null): mix is SoundMix {
  * - If no tracks have audio scores yet, falls back gracefully to lyrics rank order.
  */
 export function pickAndInterleaveSoundMix<
-	T extends { maxScore: number; hitRatio: number; audioScore?: number | null },
+	T extends {
+		maxScore: number;
+		hitRatio: number;
+		audioScore?: number | null;
+		audioSeed?: number | null;
+	},
 >(tracks: T[], mix: SoundMix, max: number, hitBonus: number = 0.05): T[] {
 	const lyricRank = (t: T) => t.maxScore + hitBonus * t.hitRatio;
 	const hasAnyAudio = tracks.some(
@@ -191,10 +224,8 @@ export function pickAndInterleaveSoundMix<
 	const similarCount = Math.round((total * mix.similar) / 100);
 	const differentCount = total - similarCount;
 
-	const bySimilar = [...tracks].sort(
-		(a, b) =>
-			blendLyricAndAudioRank(lyricRank(b), b.audioScore) -
-			blendLyricAndAudioRank(lyricRank(a), a.audioScore),
+	const bySimilar = balanceBySeedSound(tracks, (t) =>
+		blendLyricAndAudioRank(lyricRank(t), t.audioScore),
 	);
 	const byDifferent = [...tracks].sort((a, b) => {
 		const invA = typeof a.audioScore === 'number' ? 1 - a.audioScore : null;

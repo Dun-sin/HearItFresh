@@ -70,6 +70,23 @@ describe('finalizeTracks', () => {
 		expect(tracks.at(-1)).toEqual({ provider: 'spotify', externalId: 'db' });
 	});
 
+	it("gives every seed's sound an equal share so an easy-to-match sound can't fill the playlist", async () => {
+		const refs = [
+			...Array.from({ length: 150 }, (_, i) =>
+				ref(`easy${i}`, 0.9, { audioScore: 0.9, audioSeed: 0 }),
+			),
+			...Array.from({ length: 30 }, (_, i) =>
+				ref(`rare${i}`, 0.6, { audioScore: 0.5, audioSeed: 1 }),
+			),
+		];
+		const { tracks } = await finalizeTracks(refs, { quotaExhausted: false });
+
+		expect(tracks).toHaveLength(PLAYLIST_SIZE);
+		expect(tracks.filter((t) => t.externalId.startsWith('rare'))).toHaveLength(30);
+		expect(tracks[0].externalId.startsWith('easy')).toBe(true);
+		expect(tracks[1].externalId.startsWith('rare')).toBe(true);
+	});
+
 	it('fails with the YouTube quota message when the quota left too few songs', async () => {
 		const refs = Array.from({ length: 24 }, (_, i) => ref(`t${i}`, 0.9));
 		expect(await finalizeTracks(refs, { quotaExhausted: true })).toEqual({
