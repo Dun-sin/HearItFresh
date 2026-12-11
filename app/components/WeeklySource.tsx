@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Icon } from '@iconify/react';
 import { toast } from 'react-toastify';
@@ -9,7 +9,6 @@ import { useAuth } from '@/app/context/authContext';
 import { useInput } from '@/app/context/inputContext';
 import { useOptions } from '@/app/context/optionsContext';
 import { connectUrl } from '@/app/lib/clientUtils';
-import { formatRelativeTime } from '@/app/lib/utils';
 import {
 	MAX_ACTIVE_WEEKLY_MIXES,
 	buildWeeklyMixName,
@@ -28,12 +27,33 @@ export type WeeklyMixItem = {
 	lastRunAt: string | null;
 	lastSkippedAt: string | null;
 	createdAt: string;
+	updatedAt: string;
 };
 
 type LoadState =
 	| { status: 'loading' }
 	| { status: 'error'; message: string }
 	| { status: 'ready'; mixes: WeeklyMixItem[] };
+
+type FirstRunState = 'generating' | 'failed' | 'stalled' | null;
+
+const FIRST_RUN_POLL_MS = 5000;
+const FIRST_RUN_STALE_MS = 15 * 60 * 1000;
+
+const getFirstRunState = (mix: WeeklyMixItem): FirstRunState => {
+	if (mix.lastRunAt || !mix.enabled || mix.pausedReason) return null;
+	if (mix.lastSkippedAt) return 'failed';
+	return Date.now() - new Date(mix.updatedAt).getTime() > FIRST_RUN_STALE_MS
+		? 'stalled'
+		: 'generating';
+};
+
+const formatUpdatedDate = (value: string) =>
+	new Date(value).toLocaleDateString(undefined, {
+		month: 'short',
+		day: 'numeric',
+		year: 'numeric',
+	});
 
 const WeeklySource = () => {
 	const { user, exitGuestMode } = useAuth();
@@ -78,6 +98,52 @@ const WeeklySource = () => {
 		};
 	}, [userId, weeklyRefreshKey]);
 
+	const mixes = state.status === 'ready' ? state.mixes : [];
+	const generatingIds = mixes
+		.filter((m) => getFirstRunState(m) === 'generating')
+		.map((m) => m.id)
+		.join(',');
+
+	useEffect(() => {
+		if (!userId || !generatingIds) return;
+		let cancelled = false;
+		const timer = setInterval(() => {
+			axios
+				.get('/api/weekly')
+				.then(({ data }) => {
+					if (!cancelled) {
+						setState({ status: 'ready', mixes: data.mixes ?? [] });
+					}
+				})
+				.catch((err) => {
+					console.warn('[weekly] Failed to refresh mix status:', err);
+				});
+		}, FIRST_RUN_POLL_MS);
+		return () => {
+			cancelled = true;
+			clearInterval(timer);
+		};
+	}, [userId, generatingIds]);
+
+	const previousFirstRun = useRef(new Map<string, FirstRunState>());
+	useEffect(() => {
+		if (state.status !== 'ready') return;
+		const previous = previousFirstRun.current;
+		for (const mix of state.mixes) {
+			if (previous.get(mix.id) !== 'generating') continue;
+			if (mix.lastRunAt) {
+				toast.success(`"${mix.name}" is ready in your Spotify library.`);
+			} else if (mix.lastSkippedAt) {
+				toast.info(
+					`Couldn't make "${mix.name}" yet. We'll try again on Monday.`,
+				);
+			}
+		}
+		previousFirstRun.current = new Map(
+			state.mixes.map((m) => [m.id, getFirstRunState(m)]),
+		);
+	}, [state]);
+
 	if (!userId) {
 		return (
 			<div className='flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[20px] bg-surface-subtle p-3'>
@@ -104,7 +170,6 @@ const WeeklySource = () => {
 	const draftName = buildWeeklyMixName(currentIdentity);
 	const draftKey = buildWeeklyOptionsKey(currentIdentity);
 
-	const mixes = state.status === 'ready' ? state.mixes : [];
 	const activeCount = mixes.filter((m) => m.enabled).length;
 	const alreadyExists = mixes.some((m) => m.optionsKey === draftKey);
 	const atActiveCap = activeCount >= MAX_ACTIVE_WEEKLY_MIXES;
@@ -245,6 +310,7 @@ const WeeklySource = () => {
 					<div className='flex flex-col gap-2'>
 						{mixes.map((mix) => {
 							const isBusy = busyId === mix.id;
+							const firstRun = getFirstRunState(mix);
 							const statusText =
 								mix.pausedReason === 'reconnect_required'
 									? 'Paused · Reconnect Spotify'
@@ -253,8 +319,12 @@ const WeeklySource = () => {
 										: !mix.enabled
 											? 'Paused'
 											: mix.lastRunAt
-												? `Updated ${formatRelativeTime(mix.lastRunAt)}`
-												: 'Generating your first mix…';
+												? `Last updated: ${formatUpdatedDate(mix.lastRunAt)}`
+												: firstRun === 'failed'
+													? "Couldn't make your first mix · Trying again Monday"
+													: firstRun === 'stalled'
+														? 'Still working on your first mix · Check back later'
+														: 'Generating your first mix…';
 
 							return (
 								<div
@@ -266,11 +336,18 @@ const WeeklySource = () => {
 										</span>
 										<div className='flex flex-wrap items-center gap-2 text-t-sm text-ink-muted'>
 											<span
-												className={
+												aria-live='polite'
+												className={`inline-flex items-center gap-1 ${
 													mix.pausedReason === 'reconnect_required'
 														? 'text-blocked font-medium'
-														: undefined
-												}>
+														: ''
+												}`}>
+												{firstRun === 'generating' && (
+													<Icon
+														icon='mdi:loading'
+														className='h-3.5 w-3.5 animate-spin'
+													/>
+												)}
 												{statusText}
 											</span>
 											{mix.playlistLink && (

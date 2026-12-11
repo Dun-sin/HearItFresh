@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const prisma = vi.hoisted(() => ({
 	user: { findUnique: vi.fn(), update: vi.fn() },
-	generatedPlaylist: { findMany: vi.fn() },
+	generatedPlaylist: { findMany: vi.fn(), findFirst: vi.fn() },
 }));
 
 const NOW = new Date();
@@ -13,7 +13,12 @@ vi.mock('../providers', () => ({
 	isProviderName: (value: unknown) => value === 'spotify' || value === 'youtube',
 }));
 
-import { addGeneratedSongsForUser, addUserHistory, removeUserHistory } from '.';
+import {
+	addGeneratedSongsForUser,
+	addUserHistory,
+	findLastOwnedSpotifyPlaylistId,
+	removeUserHistory,
+} from '.';
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -75,5 +80,16 @@ describe('addGeneratedSongsForUser', () => {
 			where: { userId: 'u1' },
 			data: { generatedSongIds: ['spotify:a', 'spotify:b'] },
 		});
+	});
+});
+
+describe('findLastOwnedSpotifyPlaylistId', () => {
+	it('never offers a Weekly playlist as the one-off replace target', async () => {
+		prisma.generatedPlaylist.findFirst.mockResolvedValue({ playlistId: 'pl1' });
+		expect(await findLastOwnedSpotifyPlaylistId('u1')).toBe('pl1');
+		expect(prisma.generatedPlaylist.findFirst.mock.calls[0][0].where.OR).toEqual([
+			{ sourcePlaylistId: null },
+			{ NOT: { sourcePlaylistId: { startsWith: 'spotify:weekly' } } },
+		]);
 	});
 });

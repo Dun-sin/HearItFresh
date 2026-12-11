@@ -65,6 +65,9 @@ export async function PATCH(
 		}
 	}
 
+	const queueFirstRun =
+		nextEnabled && !existing.playlistId && !existing.lastRunAt;
+
 	const updated = await prisma.weeklyMix.update({
 		where: { id: existing.id },
 		data: {
@@ -72,10 +75,11 @@ export async function PATCH(
 			...(nextEnabled
 				? { pausedReason: null, consecutiveSkips: 0 }
 				: {}),
+			...(queueFirstRun ? { lastSkippedAt: null } : {}),
 		},
 	});
 
-	if (nextEnabled && !existing.playlistId && !existing.lastRunAt) {
+	if (queueFirstRun) {
 		try {
 			await inngest.send({
 				name: 'weekly/run',

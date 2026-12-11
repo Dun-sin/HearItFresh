@@ -5,7 +5,11 @@ import { SpotifyTrack, HistoryKind } from '@/app/types';
 import type { ProviderName } from '../providers/types';
 import { compareGeneratedPlaylists, interleaveBySeed } from '../utils';
 import { isListeningSourceId, LISTENING_SOURCE_NAME } from '../helpers';
-import { isWeeklySourceId, WEEKLY_SOURCE_NAME } from '../weekly';
+import {
+	isWeeklySourceId,
+	WEEKLY_SOURCE_ID,
+	WEEKLY_SOURCE_NAME,
+} from '../weekly';
 import prisma from '../prisma';
 import { Song } from '../../generated/prisma';
 import { getProvider, isProviderName } from '../providers';
@@ -787,6 +791,11 @@ export async function findLastOwnedSpotifyPlaylistId(
 			status: 'completed',
 			ownedByUser: true,
 			playlistId: { not: null },
+			// a one-off "replace" must never target a Weekly playlist
+			OR: [
+				{ sourcePlaylistId: null },
+				{ NOT: { sourcePlaylistId: { startsWith: WEEKLY_SOURCE_ID } } },
+			],
 		},
 		orderBy: [{ completedAt: 'desc' }, { createdAt: 'desc' }],
 		select: { playlistId: true },

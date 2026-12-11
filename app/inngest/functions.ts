@@ -521,6 +521,16 @@ export const runWeeklyMix = inngest.createFunction(
 		id: 'run-weekly-mix',
 		timeouts: { finish: '5m' },
 		concurrency: { limit: 2 },
+		onFailure: async ({ event }) => {
+			const weeklyMixId = event.data?.event?.data?.weeklyMixId as
+				| string
+				| undefined;
+			if (!weeklyMixId) return;
+			await prisma.weeklyMix.updateMany({
+				where: { id: weeklyMixId },
+				data: { lastSkippedAt: new Date() },
+			});
+		},
 	},
 	{ event: 'weekly/run' },
 	async ({ event, step }) => {
@@ -605,6 +615,12 @@ export const runWeeklyMix = inngest.createFunction(
 		);
 
 		if (!artist && pickedSeeds.length < MIN_SEEDS) {
+			await step.run('record-weekly-no-history', () =>
+				prisma.weeklyMix.update({
+					where: { id: mix.id },
+					data: { lastSkippedAt: new Date() },
+				}),
+			);
 			return { status: 'skipped', reason: 'not_enough_listening_history' };
 		}
 
