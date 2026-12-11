@@ -289,6 +289,37 @@ export async function getListeningTracks(api: SpotifyWebApi) {
 	]);
 }
 
+/**
+ * Fetches all listening signals needed for a Weekly Mix run in one parallel batch:
+ * short-term & medium-term top tracks (for cohesive seed picking) plus recently played
+ * and saved tracks (for the ≥ 5 activity check against last week's playlist).
+ */
+export async function getWeeklyListeningSnapshot(api: SpotifyWebApi) {
+	const [shortTerm, mediumTerm, recentlyPlayed, saved] =
+		await Promise.allSettled([
+			retrySpotify('weekly top tracks (short term)', () =>
+				api.getMyTopTracks({
+					time_range: 'short_term',
+					limit: LISTENING_PAGE_SIZE,
+				}),
+			).then(({ body }) => body.items),
+			retrySpotify('weekly top tracks (medium term)', () =>
+				api.getMyTopTracks({
+					time_range: 'medium_term',
+					limit: LISTENING_PAGE_SIZE,
+				}),
+			).then(({ body }) => body.items),
+			retrySpotify('weekly recently played', () =>
+				api.getMyRecentlyPlayedTracks({ limit: LISTENING_PAGE_SIZE }),
+			).then(({ body }) => body.items.map((item) => item.track)),
+			retrySpotify('weekly saved tracks', () =>
+				api.getMySavedTracks({ limit: LISTENING_PAGE_SIZE }),
+			).then(({ body }) => body.items.map((item) => item.track)),
+		]);
+
+	return { shortTerm, mediumTerm, recentlyPlayed, saved };
+}
+
 export async function getCurrentUserPlaylists(api: SpotifyWebApi) {
 	const playlists: SpotifyApi.PlaylistObjectSimplified[] = [];
 	for (

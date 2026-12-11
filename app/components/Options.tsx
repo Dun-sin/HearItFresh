@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Icon } from '@iconify/react';
 import { useOptions } from '@/app/context/optionsContext';
 import { useGeneralState } from '@/app/context/generalStateContext';
+import useSeedSource from '@/app/hooks/useSeedSource';
 import ArtistSearchInput from './ArtistSearchInput';
 import YearFilter from './YearFilter';
 import { openSettingsModal } from './Header';
@@ -37,17 +38,20 @@ const Options = () => {
 		ignoreGenre,
 	} = useOptions();
 	const { provider } = useGeneralState();
+	const { source: seedSource } = useSeedSource();
 	const [open, setOpen] = useState(false);
 	const [searchOpen, setSearchOpen] = useState(false);
 
-	const artistModeDisabled = provider === 'youtube';
+	const isWeeklyMode = seedSource === 'weekly';
+	const artistModeDisabled = provider === 'youtube' || isWeeklyMode;
 	const differentSoundDisabled = soundMix !== null;
-	const artistToggleActive = Boolean(selectedArtist) || searchOpen;
+	const artistToggleActive =
+		!artistModeDisabled && (Boolean(selectedArtist) || searchOpen);
 
 	const activeOptionLabels = [
 		isNotPopularArtists ? 'Less popular' : null,
 		isDifferentSound ? 'Different sound' : null,
-		selectedArtist ? selectedArtist.name : null,
+		!artistModeDisabled && selectedArtist ? selectedArtist.name : null,
 		yearRange.from != null || yearRange.to != null
 			? `${yearRange.from ?? '…'}–${yearRange.to ?? '…'}`
 			: null,
@@ -183,11 +187,13 @@ const Options = () => {
 									Specific artist
 								</span>
 								<span className='text-t-sm text-ink-muted leading-snug truncate'>
-									{artistModeDisabled
-										? 'Spotify playlists only'
-										: selectedArtist
-											? selectedArtist.name
-											: 'Pull tracks from one artist'}
+									{isWeeklyMode
+										? 'Not available for Weekly'
+										: artistModeDisabled
+											? 'Spotify playlists only'
+											: selectedArtist
+												? selectedArtist.name
+												: 'Pull tracks from one artist'}
 								</span>
 							</div>
 

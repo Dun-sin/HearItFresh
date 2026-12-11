@@ -11,7 +11,7 @@ import React, {
 	useState,
 } from 'react';
 
-export type SeedSource = 'listening' | 'library' | 'link';
+export type SeedSource = 'listening' | 'weekly' | 'library' | 'link';
 
 export type SeedRequest =
 	| { kind: 'listening' }
@@ -31,6 +31,8 @@ interface InputContextProps {
 	seedRequest: SeedRequest | null;
 	requestSeeds: (request: SeedRequest) => void;
 	clearSeedRequest: () => void;
+	weeklyRefreshKey: number;
+	bumpWeeklyRefresh: () => void;
 }
 
 const InputContext = createContext<InputContextProps | undefined>(undefined);
@@ -42,6 +44,7 @@ const InputProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 	const [playlistLink, setPlaylistLinkState] = useState('');
 	const [seedSource, setSeedSource] = useState<SeedSource | null>(null);
 	const [seedRequest, setSeedRequest] = useState<SeedRequest | null>(null);
+	const [weeklyRefreshKey, setWeeklyRefreshKey] = useState(0);
 
 	const setPlaylistLink = useCallback((link: string) => {
 		if (spotifyPlaylist.current && spotifyPlaylist.current.value !== link) {
@@ -51,6 +54,10 @@ const InputProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 	}, []);
 
 	const clearSeedRequest = useCallback(() => setSeedRequest(null), []);
+	const bumpWeeklyRefresh = useCallback(
+		() => setWeeklyRefreshKey((k) => k + 1),
+		[],
+	);
 
 	const value = useMemo(
 		() => ({
@@ -66,6 +73,8 @@ const InputProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 			seedRequest,
 			requestSeeds: setSeedRequest,
 			clearSeedRequest,
+			weeklyRefreshKey,
+			bumpWeeklyRefresh,
 		}),
 		[
 			artistArray,
@@ -76,6 +85,8 @@ const InputProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 			seedSource,
 			seedRequest,
 			clearSeedRequest,
+			weeklyRefreshKey,
+			bumpWeeklyRefresh,
 		],
 	);
 

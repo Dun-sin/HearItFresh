@@ -15,6 +15,7 @@ import type { LibraryPlaylist } from '@/app/lib/providers/spotify';
 
 const SOURCE_LABELS: Record<SeedSource, string> = {
 	listening: 'From my listening',
+	weekly: 'Weekly',
 	library: 'My playlists',
 	link: 'Paste a link',
 };
@@ -33,7 +34,7 @@ export const SeedSourceTabs = ({
 		<div
 			role='tablist'
 			aria-label='Seed song sources'
-			className='grid grid-cols-3 gap-1 rounded-[20px] bg-surface-subtle p-1'>
+			className='grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-[20px] bg-surface-subtle p-1'>
 			{(Object.keys(SOURCE_LABELS) as SeedSource[]).map((key) => (
 				<button
 					key={key}

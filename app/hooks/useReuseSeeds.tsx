@@ -7,6 +7,7 @@ import {
 	isSpotifyPlaylistPermissionError,
 } from '../lib/helpers';
 import { SPOTIFY_PUBLIC_PLAYLIST_ERROR } from '../lib/userFacingErrors';
+import { isWeeklySourceId } from '../lib/weekly';
 import { SeedTrackHistory, playlistSongDetails } from '../types';
 import type { ProviderName } from '../lib/providers/types';
 import { isSeedRole } from '../lib/seedRoles';
@@ -118,6 +119,14 @@ const useReuseSeeds = () => {
 	) => {
 		if (isReuseDisabled) return;
 
+		if (isWeeklySourceId(sourcePlaylistId)) {
+			setSeedSource('weekly');
+			setPlaylistLink('');
+			setErrorMessages({ ...errorMessages, notCorrectSpotifyLink: false });
+			setProvider('spotify');
+			return;
+		}
+
 		if (isListeningSourceId(sourcePlaylistId)) {
 			setSeedSource('listening');
 			setPlaylistLink('');
@@ -149,7 +158,10 @@ const useReuseSeeds = () => {
 		const seedSongs = toSongDetails(seeds);
 		if (seedSongs.length === 0) return;
 
-		if (isListeningSourceId(sourcePlaylistId)) {
+		if (
+			isListeningSourceId(sourcePlaylistId) ||
+			isWeeklySourceId(sourcePlaylistId)
+		) {
 			setSeedSource('listening');
 			setPlaylistLink('');
 			setErrorMessages({ ...errorMessages, notCorrectSpotifyLink: false });

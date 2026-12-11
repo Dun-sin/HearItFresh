@@ -10,6 +10,7 @@ import {
 	getAllTracksInAPlaylist,
 	getCurrentUserPlaylists,
 	getListeningTracks,
+	getWeeklyListeningSnapshot,
 	getPlaylistOwnerId,
 } from '../../spotify';
 import { findLastOwnedSpotifyPlaylistId } from '../../db';
@@ -40,6 +41,31 @@ const isPlaylistDetails = (details: any) =>
 	Boolean(details) && typeof details === 'object' && !('message' in details);
 
 const LISTENING_SUGGESTION_COUNT = 30;
+const normalizeWeeklyTrack = (track: SpotifyApi.TrackObjectFull) => ({
+	id: track.id,
+	name: track.name,
+	artist: (track.artists ?? [])
+		.map((a) => a?.name)
+		.filter((n): n is string => Boolean(n)),
+	image: track.album?.images?.[0]?.url ?? undefined,
+});
+
+export type WeeklyListeningData = {
+	shortTerm: Array<{
+		id: string;
+		name: string;
+		artist: string[];
+		image?: string;
+	}>;
+	mediumTerm: Array<{
+		id: string;
+		name: string;
+		artist: string[];
+		image?: string;
+	}>;
+	activityTrackIds: string[];
+};
+
 export type LibraryPlaylist = {
 	id: string;
 	name: string;
@@ -315,6 +341,45 @@ export async function getListeningSuggestions(
 
 	const fallback = allPicked.filter((t) => excluded.has(t.externalId));
 	return [...fresh, ...fallback].slice(0, limit);
+}
+
+
+
+export async function getWeeklyListeningData(
+	ctx: ProviderAuthCtx,
+): Promise<WeeklyListeningData> {
+	const api = await requireUserApi(ctx);
+	const { shortTerm, mediumTerm, recentlyPlayed, saved } =
+		await getWeeklyListeningSnapshot(api);
+
+	const results = [shortTerm, mediumTerm, recentlyPlayed, saved];
+	const anyFulfilled = results.some((r) => r.status === 'fulfilled');
+	if (!anyFulfilled) {
+		throw (results[0] as PromiseRejectedResult).reason;
+	}
+
+	const extract = (
+		r: PromiseSettledResult<SpotifyApi.TrackObjectFull[]>,
+	): SpotifyApi.TrackObjectFull[] =>
+		r.status === 'fulfilled'
+			? r.value.filter((t) => Boolean(t?.id) && !t.is_local)
+			: [];
+
+	const shortTracks = extract(shortTerm);
+	const mediumTracks = extract(mediumTerm);
+	const recentTracks = extract(recentlyPlayed);
+	const savedTracks = extract(saved);
+
+	const activitySet = new Set<string>();
+	for (const track of [...shortTracks, ...recentTracks, ...savedTracks]) {
+		activitySet.add(track.id);
+	}
+
+	return {
+		shortTerm: shortTracks.map(normalizeWeeklyTrack),
+		mediumTerm: mediumTracks.map(normalizeWeeklyTrack),
+		activityTrackIds: Array.from(activitySet),
+	};
 }
 
 export async function getLibraryPlaylists(

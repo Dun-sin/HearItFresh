@@ -5,19 +5,26 @@ import React, {
 	createContext,
 	useContext,
 	useEffect,
+	useRef,
 	useState,
 } from 'react';
-import {
-	isThemeSlug,
-	type ThemeFilterState,
-	type ThemeFilters,
-	type ThemeSlug,
+import axios from 'axios';
+import type {
+	ThemeFilterState,
+	ThemeFilters,
+	ThemeSlug,
 } from '@/app/lib/themes/slugs';
 import type { PaceMix } from '@/app/lib/pace/mix';
 import type { SoundMix } from '@/app/lib/audio/similarity';
 import type { YearRange } from '@/app/lib/releaseYear/range';
+import {
+	sanitizeUserSettings,
+	type PlaylistDeliveryMode,
+	type UserSettings,
+} from '@/app/lib/userSettings';
+import { useAuth } from './authContext';
 
-export type PlaylistDeliveryMode = 'ask' | 'replace' | 'new';
+export type { PlaylistDeliveryMode };
 
 export interface SelectedArtist {
 	id: string;
@@ -57,64 +64,16 @@ interface OptionsContextProps {
 
 const ADVANCED_STORAGE_KEY = 'hearitfresh-advanced-options-v1';
 
-interface StoredAdvancedOptions {
-	themeFilters?: ThemeFilters;
-	paceMix?: PaceMix | null;
-	soundMix?: SoundMix | null;
-	ignoreGenre?: boolean;
-	playlistDelivery?: PlaylistDeliveryMode;
-}
-
-const isPlaylistDeliveryMode = (v: unknown): v is PlaylistDeliveryMode =>
-	v === 'ask' || v === 'replace' || v === 'new';
-
-function parseStoredAdvancedOptions(raw: string | null): StoredAdvancedOptions {
+function parseStoredAdvancedOptions(raw: string | null): UserSettings {
 	if (!raw) return {};
 	try {
-		const parsed = JSON.parse(raw);
-		if (!parsed || typeof parsed !== 'object') return {};
-
-		const cleanThemes: ThemeFilters = {};
-		if (parsed.themeFilters && typeof parsed.themeFilters === 'object') {
-			for (const [slug, state] of Object.entries(parsed.themeFilters)) {
-				if (isThemeSlug(slug) && state === 'restrict') {
-					cleanThemes[slug] = 'restrict';
-				}
-			}
-		}
-
-		const paceMix =
-			parsed.paceMix &&
-			typeof parsed.paceMix.fast === 'number' &&
-			parsed.paceMix.fast >= 0 &&
-			parsed.paceMix.fast <= 100
-				? { fast: parsed.paceMix.fast }
-				: null;
-
-		const soundMix =
-			parsed.soundMix &&
-			typeof parsed.soundMix.similar === 'number' &&
-			parsed.soundMix.similar >= 0 &&
-			parsed.soundMix.similar <= 100
-				? { similar: parsed.soundMix.similar }
-				: null;
-
-		const ignoreGenre = Boolean(parsed.ignoreGenre);
-		const playlistDelivery = isPlaylistDeliveryMode(parsed.playlistDelivery)
-			? parsed.playlistDelivery
-			: undefined;
-
-		return {
-			themeFilters: cleanThemes,
-			paceMix,
-			soundMix,
-			ignoreGenre,
-			playlistDelivery,
-		};
+		return sanitizeUserSettings(JSON.parse(raw));
 	} catch {
 		return {};
 	}
 }
+
+const SERVER_SAVE_DEBOUNCE_MS = 800;
 
 const OptionsContext = createContext<OptionsContextProps | undefined>(
 	undefined,
@@ -139,41 +98,114 @@ const OptionsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 		useState<PlaylistDeliveryMode>('ask');
 
 	const [isHydrated, setIsHydrated] = useState(false);
+	const { user } = useAuth();
+	const userId = user?.user_id;
+	// userId whose server settings have been loaded; saves are only sent after this matches
+	const [serverSyncedFor, setServerSyncedFor] = useState<string | null>(null);
+	const skipNextServerSave = useRef(false);
+	const previousUserId = useRef(userId);
 
+	const resetSettings = () => {
+		setThemeFilters({});
+		setPaceMix(null);
+		setSoundMixState(null);
+		setIgnoreGenre(false);
+		setPlaylistDelivery('ask');
+	};
+
+	const applySettings = (s: UserSettings) => {
+		if (s.themeFilters) setThemeFilters(s.themeFilters);
+		if (s.paceMix !== undefined) setPaceMix(s.paceMix);
+		if (s.soundMix !== undefined) setSoundMixState(s.soundMix);
+		if (s.ignoreGenre !== undefined) setIgnoreGenre(s.ignoreGenre);
+		if (s.playlistDelivery !== undefined)
+			setPlaylistDelivery(s.playlistDelivery);
+	};
+
+	const currentSettings = (): UserSettings => ({
+		themeFilters,
+		paceMix,
+		soundMix,
+		ignoreGenre,
+		playlistDelivery,
+	});
+
+	// Local cache (guests + instant first paint)
 	useEffect(() => {
 		try {
-			const stored = parseStoredAdvancedOptions(
-				localStorage.getItem(ADVANCED_STORAGE_KEY),
+			applySettings(
+				parseStoredAdvancedOptions(localStorage.getItem(ADVANCED_STORAGE_KEY)),
 			);
-			if (stored.themeFilters) setThemeFilters(stored.themeFilters);
-			if (stored.paceMix !== undefined) setPaceMix(stored.paceMix);
-			if (stored.soundMix !== undefined) setSoundMixState(stored.soundMix);
-			if (stored.ignoreGenre !== undefined) setIgnoreGenre(stored.ignoreGenre);
-			if (stored.playlistDelivery !== undefined)
-				setPlaylistDelivery(stored.playlistDelivery);
 		} catch {
 			// Ignore storage errors in restricted contexts
 		} finally {
 			setIsHydrated(true);
 		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
 
 	useEffect(() => {
 		if (!isHydrated) return;
+		const signedOut = Boolean(previousUserId.current) && !userId;
+		previousUserId.current = userId;
+		if (!userId) {
+			setServerSyncedFor(null);
+			// otherwise the next account to sign in on this tab would inherit (and upload) them
+			if (signedOut) resetSettings();
+			return;
+		}
+		let cancelled = false;
+		axios
+			.get('/api/users/settings')
+			.then(async ({ data }) => {
+				if (cancelled) return;
+				if (data?.settings) {
+					skipNextServerSave.current = true;
+					applySettings(sanitizeUserSettings(data.settings));
+				} else {
+					// First sign-in since settings moved server-side: upload the local copy
+					await axios
+						.put('/api/users/settings', currentSettings())
+						.catch(() => {});
+				}
+				if (!cancelled) setServerSyncedFor(userId);
+			})
+			.catch((err) => {
+				console.warn('[options] Failed to load server settings:', err);
+			});
+		return () => {
+			cancelled = true;
+		};
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [isHydrated, userId]);
+
+	useEffect(() => {
+		if (!isHydrated) return;
 		try {
-			const payload: StoredAdvancedOptions = {
-				themeFilters,
-				paceMix,
-				soundMix,
-				ignoreGenre,
-				playlistDelivery,
-			};
-			localStorage.setItem(ADVANCED_STORAGE_KEY, JSON.stringify(payload));
+			localStorage.setItem(
+				ADVANCED_STORAGE_KEY,
+				JSON.stringify(currentSettings()),
+			);
 		} catch {
 			// Ignore storage errors
 		}
+
+		if (!userId || serverSyncedFor !== userId) return;
+		if (skipNextServerSave.current) {
+			skipNextServerSave.current = false;
+			return;
+		}
+		const timer = setTimeout(() => {
+			axios.put('/api/users/settings', currentSettings()).catch((err) => {
+				console.warn('[options] Failed to save settings:', err);
+			});
+		}, SERVER_SAVE_DEBOUNCE_MS);
+		return () => clearTimeout(timer);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [
 		isHydrated,
+		userId,
+		serverSyncedFor,
 		themeFilters,
 		paceMix,
 		soundMix,
