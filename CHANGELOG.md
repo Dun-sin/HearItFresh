@@ -1,3 +1,10 @@
+# [1.67.0](https://github.com/Dun-sin/HearItFresh/compare/v1.66.0...v1.67.0) (2026-12-11)
+
+
+### Features
+
+* implement weekly mixes feature with user settings and playlist generation ([#60](https://github.com/Dun-sin/HearItFresh/issues/60)) ([a586eab](https://github.com/Dun-sin/HearItFresh/commit/a586eab504bd7abffbb7bfa681458a11256128e9))
+
 # [1.66.0](https://github.com/Dun-sin/HearItFresh/compare/v1.65.0...v1.66.0) (2026-12-10)
 
 
