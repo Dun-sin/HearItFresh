@@ -1,3 +1,10 @@
+# [1.70.0](https://github.com/Dun-sin/HearItFresh/compare/v1.69.0...v1.70.0) (2026-12-12)
+
+
+### Features
+
+* **weekly:** enhance weekly mix functionality with timezone and refresh day support ([e0e8277](https://github.com/Dun-sin/HearItFresh/commit/e0e827768dbe8a64bae579ea3fd7d895a5188d9c))
+
 # [1.69.0](https://github.com/Dun-sin/HearItFresh/compare/v1.68.0...v1.69.0) (2026-12-12)
 
 
