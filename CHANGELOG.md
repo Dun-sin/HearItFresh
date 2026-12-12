@@ -1,3 +1,11 @@
+# [1.69.0](https://github.com/Dun-sin/HearItFresh/compare/v1.68.0...v1.69.0) (2026-12-12)
+
+
+### Features
+
+* **weekly:** add isWeeklyPlaylistTooFresh function and integrate into runWeeklyMix logic ([3026f28](https://github.com/Dun-sin/HearItFresh/commit/3026f286a7e441f832e0c06435c022dfebb39c98))
+* **weekly:** implement editing functionality for weekly mixes ([ae5b10d](https://github.com/Dun-sin/HearItFresh/commit/ae5b10df0f46ecd885e19689e77d5793f3859d37))
+
 # [1.68.0](https://github.com/Dun-sin/HearItFresh/compare/v1.67.0...v1.68.0) (2026-12-11)
 
 
