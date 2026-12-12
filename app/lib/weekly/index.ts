@@ -8,6 +8,17 @@ export const MAX_ACTIVE_WEEKLY_MIXES = 2;
 export const WEEKLY_ACTIVITY_MIN_MATCHES = 5;
 export const WEEKLY_MAX_CONSECUTIVE_SKIPS = 10;
 export const WEEKLY_SEED_COUNT = 7;
+export const WEEKLY_MIN_PLAYLIST_AGE_MS = 4 * 24 * 60 * 60 * 1000;
+
+/** A playlist this young is kept until the following Monday so the user has time to listen to it. */
+export function isWeeklyPlaylistTooFresh(
+	lastRunAt: Date | string | null | undefined,
+	now: number = Date.now(),
+): boolean {
+	if (!lastRunAt) return false;
+	const ranAt = new Date(lastRunAt).getTime();
+	return Number.isFinite(ranAt) && now - ranAt < WEEKLY_MIN_PLAYLIST_AGE_MS;
+}
 
 export const WEEKLY_SOURCE_ID = 'spotify:weekly';
 export const WEEKLY_SOURCE_NAME = 'HearItFresh Weekly';

@@ -5,6 +5,7 @@ import {
 	buildWeeklyOptionsKey,
 	countWeeklyActivityMatches,
 	editWeeklyGenerationOptions,
+	isWeeklyPlaylistTooFresh,
 	pickCohesiveWeeklySeeds,
 	resolveWeeklyGenerationOptions,
 	type WeeklyCandidateTrack,
@@ -156,6 +157,18 @@ describe('weekly settings modes & edits', () => {
 		expect(
 			editWeeklyGenerationOptions(current, { snapshot: { soundMix: { similar: 40 } } }),
 		).toEqual({ isNotPopular: false, isDifferent: true, soundMix: { similar: 40 } });
+	});
+});
+
+describe('isWeeklyPlaylistTooFresh', () => {
+	it('keeps a playlist made days before Monday until the following Monday', () => {
+		const now = Date.now();
+		const daysAgo = (d: number) => new Date(now - d * 24 * 60 * 60 * 1000);
+
+		expect(isWeeklyPlaylistTooFresh(daysAgo(1), now)).toBe(true);
+		expect(isWeeklyPlaylistTooFresh(daysAgo(3.9).toISOString(), now)).toBe(true);
+		expect(isWeeklyPlaylistTooFresh(daysAgo(4), now)).toBe(false);
+		expect(isWeeklyPlaylistTooFresh(null, now)).toBe(false);
 	});
 });
 

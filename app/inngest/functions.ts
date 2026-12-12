@@ -37,6 +37,7 @@ import {
 	WEEKLY_SOURCE_ID,
 	WEEKLY_SOURCE_NAME,
 	countWeeklyActivityMatches,
+	isWeeklyPlaylistTooFresh,
 	pickCohesiveWeeklySeeds,
 	resolveWeeklyGenerationOptions,
 	type StoredWeeklyOptions,
@@ -548,6 +549,11 @@ export const runWeeklyMix = inngest.createFunction(
 		);
 		if (!mix || !mix.enabled) {
 			return { status: 'skipped', reason: 'disabled_or_missing' };
+		}
+
+		// not a quiet week: leaves consecutiveSkips alone so it can't count toward auto-pause
+		if (!immediate && isWeeklyPlaylistTooFresh(mix.lastRunAt)) {
+			return { status: 'skipped', reason: 'playlist_too_fresh' };
 		}
 
 		const listeningResult = await step.run(
