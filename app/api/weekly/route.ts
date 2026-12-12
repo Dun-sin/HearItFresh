@@ -5,6 +5,7 @@ import { addUserHistory, findConnection } from '@/app/lib/db';
 import { getSessionUserId } from '@/app/lib/session';
 import {
 	MAX_ACTIVE_WEEKLY_MIXES,
+	MAX_SAVED_WEEKLY_MIXES,
 	WEEKLY_SOURCE_ID,
 	WEEKLY_SOURCE_NAME,
 	buildWeeklyGenerationOptions,
@@ -19,8 +20,6 @@ import {
 	normalizeTimezone,
 } from '@/app/lib/weekly/schedule';
 import type { GenerationOptions } from '@/app/types';
-
-const MAX_SAVED_WEEKLY_MIXES = 10;
 
 export async function GET(req: Request) {
 	const userId = getSessionUserId(req);

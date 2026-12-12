@@ -115,6 +115,7 @@ model WeeklyMix {
   refreshDay       Int       @default(1) @map("refresh_day")
   timezone         String    @default("UTC")
   nextRunAt        DateTime? @map("next_run_at")
+  manualRunAt      DateTime? @map("manual_run_at")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 

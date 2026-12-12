@@ -58,7 +58,18 @@ import useGenerationCountdown from '@/app/hooks/useGenerationCountdown';
 import type { ProviderName } from '@/app/lib/providers/types';
 import type { SourcePlaylist } from '@/app/types';
 import { hasYearRange } from '@/app/lib/releaseYear/range';
-import { browserTimezone } from '@/app/lib/weekly/schedule';
+import {
+	browserTimezone,
+	localWeekday,
+	weekdayName,
+} from '@/app/lib/weekly/schedule';
+import {
+	buildWeeklyGenerationOptions,
+	buildWeeklyMixName,
+	buildWeeklyOptionLabels,
+	describeWeeklySettings,
+} from '@/app/lib/weekly';
+import { CreateWeeklyMixPrompt, settingsSummary } from './WeeklyMixPrompts';
 import {
 	artistModeStatus,
 	canGenerateArtistPlaylist,
@@ -105,6 +116,7 @@ const SubmitButton = () => {
 		clearSeedRequest,
 		bumpWeeklyRefresh,
 		editingWeeklyMix,
+		weeklyCreateBlock,
 	} = useInput();
 	const { source: seedSource } = useSeedSource();
 	const { setHistory } = useHistory();
@@ -184,6 +196,7 @@ const SubmitButton = () => {
 	const [replacePromptPlaylist, setReplacePromptPlaylist] =
 		useState<LastOwnedSpotifyPlaylist | null>(null);
 	const [savingWeekly, setSavingWeekly] = useState(false);
+	const [showWeeklyPreview, setShowWeeklyPreview] = useState(false);
 	const seenListeningIdsRef = useRef<Set<string>>(new Set());
 
 	// Terminal state flags
@@ -1307,12 +1320,13 @@ const SubmitButton = () => {
 			});
 			bumpWeeklyRefresh();
 			void refreshHistory();
+			setShowWeeklyPreview(false);
 			toast.success(
-				'Weekly mix saved — generating your first playlist now!',
+				'Weekly mix created. Making your first playlist now.',
 			);
 		} catch (err: any) {
 			toast.error(
-				err?.response?.data?.error || 'Could not save Weekly mix.',
+				err?.response?.data?.error || 'Could not create the Weekly mix.',
 			);
 		} finally {
 			setSavingWeekly(false);
@@ -1321,7 +1335,7 @@ const SubmitButton = () => {
 
 	const handleSubmit = async () => {
 		if (seedSource === 'weekly') {
-			await handleSaveWeeklyMix();
+			if (user?.user_id && !weeklyCreateBlock) setShowWeeklyPreview(true);
 			return;
 		}
 		if (extractedSongs.length > 0 || themesOnly) {
@@ -1366,17 +1380,24 @@ const SubmitButton = () => {
 	// the button should be disabled and greyed out.
 	const isWeeklyTab = seedSource === 'weekly';
 	const isBlocked = isWeeklyTab
-		? savingWeekly || !user?.user_id
+		? savingWeekly || !user?.user_id || weeklyCreateBlock !== null
 		: artistStatus
 			? !canGenerateArtistPlaylist(artistStatus)
 			: extractedSongs.length > 0 &&
 				(selectedSeedIds.size < MIN_SEEDS || !hasEnoughArtistSeeds);
 
+	const weeklyIdentity = {
+		isNotPopular: isNotPopularArtists,
+		isDifferentSound,
+		artist: null,
+		yearRange,
+	};
+
 	const btnClass = isBlocked ? 'bg-gray-400 text-lightest' : undefined;
 	const btnText = isWeeklyTab
 		? savingWeekly
-			? 'Saving weekly mix…'
-			: 'Save weekly mix'
+			? 'Creating weekly mix…'
+			: 'Create weekly mix'
 		: undefined;
 
 	return (
@@ -1417,6 +1438,27 @@ const SubmitButton = () => {
 				<ConnectYoutubePrompt
 					onConnect={handleConnectPromptConnect}
 					onCancel={handleConnectPromptCancel}
+				/>
+			)}
+			{isWeeklyTab && showWeeklyPreview && (
+				<CreateWeeklyMixPrompt
+					name={buildWeeklyMixName(weeklyIdentity)}
+					optionLabels={buildWeeklyOptionLabels(weeklyIdentity)}
+					settingsSummary={settingsSummary(
+						describeWeeklySettings(
+							buildWeeklyGenerationOptions({
+								isDifferentSound,
+								themeFilters,
+								paceMix: paceMix ?? undefined,
+								soundMix: soundMix ?? undefined,
+								ignoreGenre,
+							}),
+						),
+					)}
+					refreshDayName={weekdayName(localWeekday(Date.now(), browserTimezone()))}
+					creating={savingWeekly}
+					onCancel={() => setShowWeeklyPreview(false)}
+					onConfirm={handleSaveWeeklyMix}
 				/>
 			)}
 			{replacePromptPlaylist && (

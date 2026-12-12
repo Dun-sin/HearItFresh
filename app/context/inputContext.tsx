@@ -30,6 +30,8 @@ export type WeeklyMixEdit = {
 	restore: WorkspaceOptions;
 };
 
+export type WeeklyCreateBlock = 'exists' | 'active-cap' | 'saved-cap';
+
 interface InputContextProps {
 	artistName: RefObject<HTMLInputElement>;
 	spotifyPlaylist: RefObject<HTMLInputElement>;
@@ -48,6 +50,9 @@ interface InputContextProps {
 	bumpWeeklyRefresh: () => void;
 	editingWeeklyMix: WeeklyMixEdit | null;
 	setEditingWeeklyMix: React.Dispatch<React.SetStateAction<WeeklyMixEdit | null>>;
+	/** Why the current Options can't become a new Weekly mix, if they can't. */
+	weeklyCreateBlock: WeeklyCreateBlock | null;
+	setWeeklyCreateBlock: (block: WeeklyCreateBlock | null) => void;
 }
 
 const InputContext = createContext<InputContextProps | undefined>(undefined);
@@ -62,6 +67,8 @@ const InputProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 	const [weeklyRefreshKey, setWeeklyRefreshKey] = useState(0);
 	const [editingWeeklyMix, setEditingWeeklyMix] =
 		useState<WeeklyMixEdit | null>(null);
+	const [weeklyCreateBlock, setWeeklyCreateBlock] =
+		useState<WeeklyCreateBlock | null>(null);
 
 	const setPlaylistLink = useCallback((link: string) => {
 		if (spotifyPlaylist.current && spotifyPlaylist.current.value !== link) {
@@ -94,6 +101,8 @@ const InputProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 			bumpWeeklyRefresh,
 			editingWeeklyMix,
 			setEditingWeeklyMix,
+			weeklyCreateBlock,
+			setWeeklyCreateBlock,
 		}),
 		[
 			artistArray,
@@ -107,6 +116,7 @@ const InputProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 			weeklyRefreshKey,
 			bumpWeeklyRefresh,
 			editingWeeklyMix,
+			weeklyCreateBlock,
 		],
 	);
 

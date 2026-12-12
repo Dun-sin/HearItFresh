@@ -49,7 +49,7 @@ const retrySpotify = <T>(
 		errors: spotifyErrors,
 		label: `Spotify ${label}`,
 		retryOn: [429],
-		attempts: 3,
+		attempts: 4,
 		signal,
 		cooldown: spotifyCooldown,
 	}).catch((err) => {

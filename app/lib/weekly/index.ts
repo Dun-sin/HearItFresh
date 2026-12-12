@@ -5,12 +5,16 @@ import { sanitizeUserSettings } from '../userSettings';
 import { cleanMusicMetadata } from '../utils';
 
 export const MAX_ACTIVE_WEEKLY_MIXES = 2;
+export const MAX_SAVED_WEEKLY_MIXES = 10;
 export const WEEKLY_ACTIVITY_MIN_MATCHES = 5;
 export const WEEKLY_MAX_CONSECUTIVE_SKIPS = 10;
 export const WEEKLY_SEED_COUNT = 7;
 export const WEEKLY_MIN_PLAYLIST_AGE_MS = 4 * 24 * 60 * 60 * 1000;
 
-/** A playlist this young is kept until the following Monday so the user has time to listen to it. */
+export const WEEKLY_MANUAL_RUN_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+export const WEEKLY_RUN_STALE_MS = 15 * 60 * 1000;
+
+/** A playlist this young is kept until its next refresh day so the user has time to listen to it. */
 export function isWeeklyPlaylistTooFresh(
 	lastRunAt: Date | string | null | undefined,
 	now: number = Date.now(),
@@ -18,6 +22,40 @@ export function isWeeklyPlaylistTooFresh(
 	if (!lastRunAt) return false;
 	const ranAt = new Date(lastRunAt).getTime();
 	return Number.isFinite(ranAt) && now - ranAt < WEEKLY_MIN_PLAYLIST_AGE_MS;
+}
+
+const timeOf = (value: Date | string | null | undefined) =>
+	value ? new Date(value).getTime() : NaN;
+
+/** When the mix can next be run by hand, or null if it can be run now. */
+export function weeklyManualRunAvailableAt(
+	manualRunAt: Date | string | null | undefined,
+	now: number = Date.now(),
+): Date | null {
+	const at = timeOf(manualRunAt) + WEEKLY_MANUAL_RUN_COOLDOWN_MS;
+	return Number.isFinite(at) && at > now ? new Date(at) : null;
+}
+
+export type WeeklyRunProgress = 'running' | 'stalled' | null;
+
+/** A manual run is in progress until a later success or failure is recorded. */
+export function weeklyManualRunProgress(
+	mix: {
+		enabled: boolean;
+		manualRunAt: Date | string | null;
+		lastRunAt: Date | string | null;
+		lastSkippedAt: Date | string | null;
+	},
+	now: number = Date.now(),
+): WeeklyRunProgress {
+	const requested = timeOf(mix.manualRunAt);
+	if (!mix.enabled || !Number.isFinite(requested)) return null;
+	const settled = Math.max(
+		timeOf(mix.lastRunAt) || 0,
+		timeOf(mix.lastSkippedAt) || 0,
+	);
+	if (settled >= requested) return null;
+	return now - requested > WEEKLY_RUN_STALE_MS ? 'stalled' : 'running';
 }
 
 export const WEEKLY_SOURCE_ID = 'spotify:weekly';

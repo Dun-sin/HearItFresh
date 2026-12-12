@@ -13,6 +13,7 @@ import { hasYearRange } from '@/app/lib/releaseYear/range';
 import { openOptionsCard } from './Options';
 import {
 	MAX_ACTIVE_WEEKLY_MIXES,
+	MAX_SAVED_WEEKLY_MIXES,
 	buildWeeklyGenerationOptions,
 	buildWeeklyMixName,
 	buildWeeklyOptionLabels,
@@ -20,10 +21,14 @@ import {
 	describeWeeklySettings,
 	sameWeeklySettings,
 	storedGenerationOptions,
+	weeklyManualRunAvailableAt,
+	weeklyManualRunProgress,
 	weeklySettingsModeOf,
 	type StoredWeeklyOptions,
+	type WeeklyRunProgress,
 	type WeeklySettingsMode,
 } from '@/app/lib/weekly';
+import { RunWeeklyMixPrompt, settingsSummary } from './WeeklyMixPrompts';
 import {
 	browserTimezone,
 	formatWeeklyRunDate,
@@ -47,6 +52,7 @@ export type WeeklyMixItem = {
 	refreshDay: number;
 	timezone: string;
 	nextRunAt: string | null;
+	manualRunAt: string | null;
 	createdAt: string;
 	updatedAt: string;
 };
@@ -78,15 +84,14 @@ const formatUpdatedDate = (value: string) =>
 		year: 'numeric',
 	});
 
-const settingsSummary = (labels: string[]) =>
-	labels.length > 0
-		? labels.map((l) => l[0].toLowerCase() + l.slice(1)).join(', ')
-		: 'no filters';
-
 const WeeklySource = () => {
 	const { user, exitGuestMode } = useAuth();
-	const { weeklyRefreshKey, editingWeeklyMix, setEditingWeeklyMix } =
-		useInput();
+	const {
+		weeklyRefreshKey,
+		editingWeeklyMix,
+		setEditingWeeklyMix,
+		setWeeklyCreateBlock,
+	} = useInput();
 	const {
 		isNotPopularArtists,
 		isDifferentSound,
@@ -159,6 +164,33 @@ const WeeklySource = () => {
 		);
 
 	const [savingEdit, setSavingEdit] = useState(false);
+	const [runPromptId, setRunPromptId] = useState<string | null>(null);
+	const [startingRun, setStartingRun] = useState(false);
+
+	const startRun = async (id: string) => {
+		if (startingRun) return;
+		setStartingRun(true);
+		try {
+			const { data } = await axios.post(`/api/weekly/${id}/run`);
+			setState((prev) =>
+				prev.status === 'ready'
+					? {
+							status: 'ready',
+							mixes: prev.mixes.map((m) =>
+								m.id === id ? { ...m, ...data.mix } : m,
+							),
+						}
+					: prev,
+			);
+			setRunPromptId(null);
+		} catch (err: any) {
+			toast.error(
+				err?.response?.data?.error || 'Could not update the Weekly mix.',
+			);
+		} finally {
+			setStartingRun(false);
+		}
+	};
 
 	const saveEdit = async () => {
 		const edit = editingWeeklyMix;
@@ -241,7 +273,11 @@ const WeeklySource = () => {
 
 	const mixes = state.status === 'ready' ? state.mixes : [];
 	const generatingIds = mixes
-		.filter((m) => getFirstRunState(m) === 'generating')
+		.filter(
+			(m) =>
+				getFirstRunState(m) === 'generating' ||
+				weeklyManualRunProgress(m) === 'running',
+		)
 		.map((m) => m.id)
 		.join(',');
 
@@ -267,10 +303,30 @@ const WeeklySource = () => {
 	}, [userId, generatingIds]);
 
 	const previousFirstRun = useRef(new Map<string, FirstRunState>());
+	const previousManualRun = useRef(new Map<string, WeeklyRunProgress>());
 	useEffect(() => {
 		if (state.status !== 'ready') return;
 		const previous = previousFirstRun.current;
+		const previousManual = previousManualRun.current;
 		for (const mix of state.mixes) {
+			if (
+				previousManual.get(mix.id) === 'running' &&
+				weeklyManualRunProgress(mix) === null &&
+				mix.enabled
+			) {
+				const requested = new Date(mix.manualRunAt ?? 0).getTime();
+				if (mix.lastRunAt && new Date(mix.lastRunAt).getTime() >= requested) {
+					toast.success(`"${mix.name}" is updated in your Spotify library.`);
+				} else {
+					toast.error(
+						`Couldn't update "${mix.name}". You can try again tomorrow, or it updates on its own ${
+							mix.nextRunAt
+								? formatWeeklyRunDate(mix.nextRunAt, mix.timezone)
+								: weekdayName(mix.refreshDay)
+						}.`,
+					);
+				}
+			}
 			if (previous.get(mix.id) !== 'generating') continue;
 			if (mix.lastRunAt) {
 				toast.success(`"${mix.name}" is ready in your Spotify library.`);
@@ -287,7 +343,41 @@ const WeeklySource = () => {
 		previousFirstRun.current = new Map(
 			state.mixes.map((m) => [m.id, getFirstRunState(m)]),
 		);
+		previousManualRun.current = new Map(
+			state.mixes.map((m) => [m.id, weeklyManualRunProgress(m)]),
+		);
 	}, [state]);
+
+	const currentIdentity = {
+		isNotPopular: isNotPopularArtists,
+		isDifferentSound,
+		artist: null,
+		yearRange,
+	};
+	const draftName = buildWeeklyMixName(currentIdentity);
+	const draftOptionLabels = buildWeeklyOptionLabels(currentIdentity);
+	const draftKey = buildWeeklyOptionsKey(currentIdentity);
+
+	const activeCount = mixes.filter((m) => m.enabled).length;
+	const alreadyExists = mixes.some(
+		(m) => m.optionsKey === draftKey && m.id !== editingWeeklyMix?.id,
+	);
+	const atActiveCap = activeCount >= MAX_ACTIVE_WEEKLY_MIXES;
+	const createBlock =
+		state.status !== 'ready'
+			? null
+			: alreadyExists
+				? 'exists'
+				: atActiveCap
+					? 'active-cap'
+					: mixes.length >= MAX_SAVED_WEEKLY_MIXES
+						? 'saved-cap'
+						: null;
+
+	useEffect(() => {
+		setWeeklyCreateBlock(createBlock);
+	}, [createBlock, setWeeklyCreateBlock]);
+	useEffect(() => () => setWeeklyCreateBlock(null), [setWeeklyCreateBlock]);
 
 	if (!userId) {
 		return (
@@ -306,20 +396,25 @@ const WeeklySource = () => {
 		);
 	}
 
-	const currentIdentity = {
-		isNotPopular: isNotPopularArtists,
-		isDifferentSound,
-		artist: null,
-		yearRange,
-	};
-	const draftName = buildWeeklyMixName(currentIdentity);
-	const draftOptionLabels = buildWeeklyOptionLabels(currentIdentity);
-	const draftKey = buildWeeklyOptionsKey(currentIdentity);
-
-	const activeCount = mixes.filter((m) => m.enabled).length;
-	const alreadyExists = mixes.some(
-		(m) => m.optionsKey === draftKey && m.id !== editingWeeklyMix?.id,
-	);
+	const runPromptMix = runPromptId
+		? mixes.find((m) => m.id === runPromptId && m.enabled)
+		: undefined;
+	let runPromptNextUpdate = '';
+	if (runPromptMix) {
+		const after = formatWeeklyRunDate(
+			nextWeeklyRunAt({
+				refreshDay: runPromptMix.refreshDay,
+				timezone: runPromptMix.timezone,
+				lastRunAt: new Date(),
+			}),
+			runPromptMix.timezone,
+		);
+		const before = runPromptMix.nextRunAt
+			? formatWeeklyRunDate(runPromptMix.nextRunAt, runPromptMix.timezone)
+			: null;
+		runPromptNextUpdate =
+			before && before !== after ? `${after}, instead of ${before}` : after;
+	}
 	const editingMix = editingWeeklyMix
 		? mixes.find((m) => m.id === editingWeeklyMix.id)
 		: undefined;
@@ -334,7 +429,6 @@ const WeeklySource = () => {
 	const currentSummary = settingsSummary(describeWeeklySettings(currentSettings));
 	const savedSummary = settingsSummary(describeWeeklySettings(savedSettings));
 	const settingsDiffer = !sameWeeklySettings(currentSettings, savedSettings);
-	const atActiveCap = activeCount >= MAX_ACTIVE_WEEKLY_MIXES;
 	const needsReconnect = mixes.some(
 		(m) => m.pausedReason === 'reconnect_required',
 	);
@@ -609,32 +703,68 @@ const WeeklySource = () => {
 			)}
 
 			{!editingWeeklyMix && (
-				<div className='flex items-center justify-between gap-3 rounded-[20px] bg-surface-subtle p-3'>
-					<div className='flex items-center gap-2.5 min-w-0'>
-						<span className='flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-brand/15 text-brand'>
+				<section
+					aria-labelledby='weekly-create-heading'
+					className='flex flex-col gap-2 rounded-[20px] bg-surface-subtle p-2'>
+					<div className='flex items-center justify-between gap-3 px-2 pt-1'>
+						<h3
+							id='weekly-create-heading'
+							className='text-t-sm font-semibold text-ink-muted'>
+							Create a weekly mix
+						</h3>
+						<span className='text-t-sm font-semibold text-ink-muted tabular-nums'>
+							{activeCount} / {MAX_ACTIVE_WEEKLY_MIXES} active
+						</span>
+					</div>
+
+					<div
+						className={`flex items-start gap-2.5 rounded-[12px] p-2.5 ring-1 ring-inset ring-line/[0.06] ${
+							createBlock ? 'bg-surface/60' : 'bg-surface'
+						}`}>
+						<span
+							className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${
+								createBlock ? 'bg-surface text-ink-muted' : 'bg-brand/15 text-brand'
+							}`}>
 							<Icon
-								icon='material-symbols:event-repeat-rounded'
+								icon={
+									createBlock
+										? 'material-symbols:event-repeat-rounded'
+										: 'material-symbols:add-rounded'
+								}
 								className='h-4 w-4'
 							/>
 						</span>
-						<div className='min-w-0'>
-							<p className='text-t-md font-semibold text-ink truncate'>
+						<div className='min-w-0 flex flex-1 flex-col gap-0.5'>
+							<p
+								className={`text-t-md font-medium truncate ${
+									createBlock ? 'text-ink-muted' : 'text-ink'
+								}`}>
 								{draftName}
 							</p>
-							<p className='text-t-sm text-ink-muted'>
-								{alreadyExists
-									? 'Already saved below — toggle it on or tweak Options for another.'
-									: atActiveCap
-										? `Limit reached (${MAX_ACTIVE_WEEKLY_MIXES} active) — turn one off below to save another.`
-										: `Refreshes every ${weekdayName(localWeekday(Date.now(), browserTimezone()))} from your top listens. Week 1 generates on save.`}
+							<p aria-live='polite' className='text-t-sm text-ink-muted'>
+								{createBlock === 'exists'
+									? "You already have this mix. Change your options to create a different one."
+									: createBlock === 'active-cap'
+										? `You have ${MAX_ACTIVE_WEEKLY_MIXES} active mixes. Turn one off below to create another.`
+										: createBlock === 'saved-cap'
+											? `You've saved ${MAX_SAVED_WEEKLY_MIXES} mixes. Delete one below to create another.`
+											: `Refreshes every ${weekdayName(localWeekday(Date.now(), browserTimezone()))} from your top listens. The first one is made as soon as you create it.`}
 							</p>
+							{createBlock === 'exists' && (
+								<button
+									type='button'
+									onClick={openOptionsCard}
+									className='mt-1 inline-flex w-fit items-center gap-1 rounded-[8px] text-t-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60'>
+									Change options
+									<Icon
+										icon='material-symbols:arrow-downward-rounded'
+										className='h-3.5 w-3.5'
+									/>
+								</button>
+							)}
 						</div>
 					</div>
-
-					<span className='shrink-0 rounded-[8px] bg-surface px-2 py-0.5 text-t-sm font-semibold text-ink-muted tabular-nums'>
-						{activeCount} / {MAX_ACTIVE_WEEKLY_MIXES} active
-					</span>
-				</div>
+				</section>
 			)}
 
 			{state.status === 'loading' && (
@@ -668,6 +798,19 @@ const WeeklySource = () => {
 							const isBusy = busyId === mix.id;
 							const isEditing = editingWeeklyMix?.id === mix.id;
 							const firstRun = getFirstRunState(mix);
+							const manualRun = weeklyManualRunProgress(mix);
+							const runAvailableAt = weeklyManualRunAvailableAt(mix.manualRunAt);
+							const runBlockedReason =
+								firstRun === 'generating'
+									? 'Your first mix is still being made'
+									: manualRun === 'running'
+										? 'Updating now'
+										: runAvailableAt
+											? `You can update this by hand again ${runAvailableAt.toLocaleString(
+													undefined,
+													{ weekday: 'short', hour: 'numeric', minute: '2-digit' },
+												)}`
+											: null;
 							const statusText =
 								mix.pausedReason === 'reconnect_required'
 									? 'Paused · Reconnect Spotify'
@@ -675,21 +818,25 @@ const WeeklySource = () => {
 										? 'Auto-paused after 10 quiet weeks'
 										: !mix.enabled
 											? 'Paused'
-											: mix.lastRunAt
-												? `Last updated: ${formatUpdatedDate(mix.lastRunAt)}${
-														mix.nextRunAt
-															? ` · Next: ${formatWeeklyRunDate(mix.nextRunAt, mix.timezone)}`
-															: ''
-													}`
-												: firstRun === 'failed'
-													? `Couldn't make your first mix · Trying again ${
-															mix.nextRunAt
-																? formatWeeklyRunDate(mix.nextRunAt, mix.timezone)
-																: weekdayName(mix.refreshDay)
-														}`
-													: firstRun === 'stalled'
-														? 'Still working on your first mix · Check back later'
-														: 'Generating your first mix…';
+											: manualRun === 'running'
+												? 'Updating now…'
+												: manualRun === 'stalled'
+													? 'Still updating · Check back later'
+													: mix.lastRunAt
+														? `Last updated: ${formatUpdatedDate(mix.lastRunAt)}${
+																mix.nextRunAt
+																	? ` · Next: ${formatWeeklyRunDate(mix.nextRunAt, mix.timezone)}`
+																	: ''
+															}`
+														: firstRun === 'failed'
+															? `Couldn't make your first mix · Trying again ${
+																	mix.nextRunAt
+																		? formatWeeklyRunDate(mix.nextRunAt, mix.timezone)
+																		: weekdayName(mix.refreshDay)
+																}`
+															: firstRun === 'stalled'
+																? 'Still working on your first mix · Check back later'
+																: 'Generating your first mix…';
 
 							return (
 								<div
@@ -710,7 +857,7 @@ const WeeklySource = () => {
 															? 'text-blocked font-medium'
 															: ''
 													}`}>
-													{firstRun === 'generating' && (
+													{(firstRun === 'generating' || manualRun === 'running') && (
 														<Icon
 															icon='mdi:loading'
 															className='h-3.5 w-3.5 animate-spin'
@@ -753,6 +900,26 @@ const WeeklySource = () => {
 	
 										{!isEditing && (
 											<div className='flex shrink-0 items-center gap-2'>
+												{mix.enabled && (
+													<button
+														type='button'
+														disabled={isBusy}
+														aria-disabled={runBlockedReason !== null}
+														onClick={() =>
+															runBlockedReason
+																? toast.info(`${runBlockedReason}.`)
+																: setRunPromptId(mix.id)
+														}
+														aria-label={`Update ${mix.name} now`}
+														title={runBlockedReason ?? 'Update now'}
+														className='flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted transition-colors duration-150 hover:bg-brand/10 hover:text-brand active:scale-95 disabled:opacity-40 aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-ink-muted'>
+														<Icon
+															icon='material-symbols:refresh-rounded'
+															className='h-4 w-4'
+														/>
+													</button>
+												)}
+
 												<button
 													type='button'
 													disabled={isBusy}
@@ -804,6 +971,17 @@ const WeeklySource = () => {
 						})}
 					</div>
 				</div>
+			)}
+
+			{runPromptMix && (
+				<RunWeeklyMixPrompt
+					name={runPromptMix.name}
+					hasPlaylist={Boolean(runPromptMix.playlistId)}
+					nextUpdateLabel={runPromptNextUpdate}
+					running={startingRun}
+					onCancel={() => setRunPromptId(null)}
+					onConfirm={() => startRun(runPromptMix.id)}
+				/>
 			)}
 		</div>
 	);

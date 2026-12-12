@@ -557,7 +557,8 @@ export const runWeeklyMix = inngest.createFunction(
 	{
 		id: 'run-weekly-mix',
 		timeouts: { finish: '5m' },
-		concurrency: { limit: 2 },
+		// one run per mix at a time: an overlapping run would create a second playlist before the first saves its id
+		concurrency: [{ limit: 2 }, { key: 'event.data.weeklyMixId', limit: 1 }],
 		onFailure: async ({ event }) => {
 			const weeklyMixId = event.data?.event?.data?.weeklyMixId as
 				| string
@@ -780,6 +781,12 @@ export const runWeeklyMix = inngest.createFunction(
 					lastTrackIds: trackIds,
 					lastSeedIds: pickedSeeds.map((s) => s.id),
 					lastRunAt: now,
+					nextRunAt: nextWeeklyRunAt({
+						refreshDay: mix.refreshDay,
+						timezone: mix.timezone,
+						lastRunAt: now,
+						now: now.getTime(),
+					}),
 					consecutiveSkips: 0,
 					pausedReason: null,
 				},

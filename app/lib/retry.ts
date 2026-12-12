@@ -97,7 +97,7 @@ export async function withRetry<T>(
 					: base * 2 ** attempt + Math.floor(Math.random() * 250);
 
 			console.warn(
-				`${label}: ${status}, retrying in ${delay}ms (retry ${attempt + 1}/${attempts - 1})`,
+				`${label}: ${status}, retrying in ${delay}ms (attempt ${attempt + 2}/${attempts})`,
 			);
 			if (cooldown) cooldown.extend(delay);
 			else await sleep(delay, signal);
