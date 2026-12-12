@@ -58,6 +58,7 @@ import useGenerationCountdown from '@/app/hooks/useGenerationCountdown';
 import type { ProviderName } from '@/app/lib/providers/types';
 import type { SourcePlaylist } from '@/app/types';
 import { hasYearRange } from '@/app/lib/releaseYear/range';
+import { browserTimezone } from '@/app/lib/weekly/schedule';
 import {
 	artistModeStatus,
 	canGenerateArtistPlaylist,
@@ -1292,6 +1293,7 @@ const SubmitButton = () => {
 		setSavingWeekly(true);
 		try {
 			await axios.post('/api/weekly', {
+				timezone: browserTimezone(),
 				options: {
 					isNotPopular: isNotPopularArtists,
 					isDifferent: isDifferentTypesOfArtists,

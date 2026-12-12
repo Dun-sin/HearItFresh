@@ -24,6 +24,13 @@ import {
 	type StoredWeeklyOptions,
 	type WeeklySettingsMode,
 } from '@/app/lib/weekly';
+import {
+	browserTimezone,
+	formatWeeklyRunDate,
+	localWeekday,
+	nextWeeklyRunAt,
+	weekdayName,
+} from '@/app/lib/weekly/schedule';
 
 export type WeeklyMixItem = {
 	id: string;
@@ -37,9 +44,14 @@ export type WeeklyMixItem = {
 	playlistLink: string | null;
 	lastRunAt: string | null;
 	lastSkippedAt: string | null;
+	refreshDay: number;
+	timezone: string;
+	nextRunAt: string | null;
 	createdAt: string;
 	updatedAt: string;
 };
+
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 type LoadState =
 	| { status: 'loading' }
@@ -111,6 +123,7 @@ const WeeklySource = () => {
 		const gen = storedGenerationOptions(mix.options);
 		setEditingWeeklyMix((prev) => ({
 			id: mix.id,
+			refreshDay: mix.refreshDay,
 			settingsMode: weeklySettingsModeOf(mix.options),
 			useCurrentSettings: false,
 			restore: prev?.restore ?? {
@@ -137,6 +150,9 @@ const WeeklySource = () => {
 			prev ? { ...prev, settingsMode, useCurrentSettings: false } : prev,
 		);
 
+	const setEditDay = (refreshDay: number) =>
+		setEditingWeeklyMix((prev) => (prev ? { ...prev, refreshDay } : prev));
+
 	const setUseCurrentSettings = (useCurrentSettings: boolean) =>
 		setEditingWeeklyMix((prev) =>
 			prev ? { ...prev, useCurrentSettings } : prev,
@@ -150,6 +166,8 @@ const WeeklySource = () => {
 		setSavingEdit(true);
 		try {
 			const { data } = await axios.patch(`/api/weekly/${edit.id}`, {
+				refreshDay: edit.refreshDay,
+				timezone: browserTimezone(),
 				options: {
 					isNotPopular: isNotPopularArtists,
 					isDifferentSound: isDifferentSound || undefined,
@@ -179,7 +197,12 @@ const WeeklySource = () => {
 			);
 			applyWorkspaceOptions(edit.restore);
 			setEditingWeeklyMix(null);
-			toast.success('Changes saved. Your playlist updates next Monday.');
+			const saved = data.mix as WeeklyMixItem;
+			toast.success(
+				saved.enabled && saved.nextRunAt
+					? `Changes saved. Next update: ${formatWeeklyRunDate(saved.nextRunAt, saved.timezone)}.`
+					: 'Changes saved.',
+			);
 		} catch (err: any) {
 			toast.error(err?.response?.data?.error || 'Could not save your changes.');
 		} finally {
@@ -253,7 +276,11 @@ const WeeklySource = () => {
 				toast.success(`"${mix.name}" is ready in your Spotify library.`);
 			} else if (mix.lastSkippedAt) {
 				toast.info(
-					`Couldn't make "${mix.name}" yet. We'll try again on Monday.`,
+					`Couldn't make "${mix.name}" yet. We'll try again on ${
+						mix.nextRunAt
+							? formatWeeklyRunDate(mix.nextRunAt, mix.timezone)
+							: weekdayName(mix.refreshDay)
+					}.`,
 				);
 			}
 		}
@@ -266,7 +293,7 @@ const WeeklySource = () => {
 		return (
 			<div className='flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[20px] bg-surface-subtle p-3'>
 				<p className='px-1 text-t-sm text-ink-muted'>
-					Sign in to create self-updating Weekly mixes that refresh every Monday
+					Sign in to create self-updating Weekly mixes that refresh every week
 					in your Spotify library.
 				</p>
 				<button
@@ -367,9 +394,24 @@ const WeeklySource = () => {
 		}
 	};
 
+	const editTimezone = browserTimezone();
+	const previewNextRunAt =
+		editingWeeklyMix && editingMix?.enabled
+			? editingWeeklyMix.refreshDay === editingMix.refreshDay &&
+				editTimezone === editingMix.timezone &&
+				editingMix.nextRunAt
+				? editingMix.nextRunAt
+				: nextWeeklyRunAt({
+						refreshDay: editingWeeklyMix.refreshDay,
+						timezone: editTimezone,
+						lastRunAt: editingMix.lastRunAt,
+					})
+			: null;
+
 	const hasChanges =
 		Boolean(editingWeeklyMix && editingMix) &&
 		(draftKey !== editingMix?.optionsKey ||
+			editingWeeklyMix?.refreshDay !== editingMix?.refreshDay ||
 			editingWeeklyMix?.settingsMode !==
 				weeklySettingsModeOf(editingMix?.options) ||
 			(editingWeeklyMix?.settingsMode === 'snapshot' &&
@@ -416,6 +458,42 @@ const WeeklySource = () => {
 							save.
 						</p>
 					)}
+				</section>
+
+				<section aria-labelledby='weekly-edit-day' className='flex flex-col gap-2'>
+					<div className='flex flex-col gap-0.5'>
+						<h4 id='weekly-edit-day' className='text-t-sm font-semibold text-ink'>
+							Update day
+						</h4>
+						<p className='text-t-sm text-ink-muted'>
+							Your playlist refreshes on this day each week, around 6am your
+							time.
+						</p>
+					</div>
+					<div
+						role='radiogroup'
+						aria-labelledby='weekly-edit-day'
+						className='grid grid-cols-7 gap-1 rounded-[16px] bg-surface-subtle p-1'>
+						{WEEK_ORDER.map((day) => {
+							const selected = editingWeeklyMix.refreshDay === day;
+							return (
+								<button
+									key={day}
+									type='button'
+									role='radio'
+									aria-checked={selected}
+									aria-label={weekdayName(day)}
+									onClick={() => setEditDay(day)}
+									className={`flex h-9 items-center justify-center rounded-[12px] text-t-sm font-semibold transition-[background-color,color,transform] duration-150 ease-ease-out-expo active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
+										selected
+											? 'bg-surface text-ink shadow-sm'
+											: 'text-ink-muted hover:text-ink'
+									}`}>
+									{weekdayName(day, 'short')}
+								</button>
+							);
+						})}
+					</div>
 				</section>
 
 				<section aria-labelledby='weekly-edit-settings' className='flex flex-col gap-2'>
@@ -482,7 +560,11 @@ const WeeklySource = () => {
 
 			<div className='flex flex-wrap items-center justify-between gap-2 border-t border-line/[0.08] px-2.5 py-2.5'>
 				<p aria-live='polite' className='text-t-sm text-ink-muted'>
-					{hasChanges ? 'Your playlist updates next Monday.' : 'No changes yet.'}
+					{!hasChanges
+						? 'No changes yet.'
+						: previewNextRunAt
+							? `Next update: ${formatWeeklyRunDate(previewNextRunAt, editTimezone)}.`
+							: `Updates every ${weekdayName(editingWeeklyMix.refreshDay)} once it's on.`}
 				</p>
 				<div className='flex gap-2'>
 					<button
@@ -544,7 +626,7 @@ const WeeklySource = () => {
 									? 'Already saved below — toggle it on or tweak Options for another.'
 									: atActiveCap
 										? `Limit reached (${MAX_ACTIVE_WEEKLY_MIXES} active) — turn one off below to save another.`
-										: 'Refreshes every Monday from your top listens. Week 1 generates on save.'}
+										: `Refreshes every ${weekdayName(localWeekday(Date.now(), browserTimezone()))} from your top listens. Week 1 generates on save.`}
 							</p>
 						</div>
 					</div>
@@ -594,9 +676,17 @@ const WeeklySource = () => {
 										: !mix.enabled
 											? 'Paused'
 											: mix.lastRunAt
-												? `Last updated: ${formatUpdatedDate(mix.lastRunAt)}`
+												? `Last updated: ${formatUpdatedDate(mix.lastRunAt)}${
+														mix.nextRunAt
+															? ` · Next: ${formatWeeklyRunDate(mix.nextRunAt, mix.timezone)}`
+															: ''
+													}`
 												: firstRun === 'failed'
-													? "Couldn't make your first mix · Trying again Monday"
+													? `Couldn't make your first mix · Trying again ${
+															mix.nextRunAt
+																? formatWeeklyRunDate(mix.nextRunAt, mix.timezone)
+																: weekdayName(mix.refreshDay)
+														}`
 													: firstRun === 'stalled'
 														? 'Still working on your first mix · Check back later'
 														: 'Generating your first mix…';

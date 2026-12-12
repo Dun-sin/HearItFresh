@@ -29,7 +29,7 @@ vi.mock('@/app/lib/prisma', () => ({
 }));
 
 import { PATCH } from './route';
-import { buildWeeklyOptionsKey } from '@/app/lib/weekly';
+import { WEEKLY_MIN_PLAYLIST_AGE_MS, buildWeeklyOptionsKey } from '@/app/lib/weekly';
 
 const patch = (body: unknown) =>
 	PATCH(
@@ -48,19 +48,25 @@ const snapshot = {
 	paceMix: { fast: 70 },
 };
 
+const mixRow = (overrides: Record<string, unknown> = {}) => ({
+	id: 'w1',
+	userId: 'u1',
+	enabled: true,
+	playlistId: null,
+	lastRunAt: null,
+	refreshDay: 1,
+	timezone: 'UTC',
+	nextRunAt: null,
+	optionsKey: buildWeeklyOptionsKey({}),
+	options: { generationOptions: snapshot, artist: null, settingsMode: 'follow' },
+	...overrides,
+});
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.getSessionUserId.mockReturnValue('u1');
 	mocks.findUnique.mockResolvedValue(null);
-	mocks.findFirst.mockResolvedValue({
-		id: 'w1',
-		userId: 'u1',
-		enabled: true,
-		playlistId: null,
-		lastRunAt: null,
-		optionsKey: buildWeeklyOptionsKey({}),
-		options: { generationOptions: snapshot, artist: null, settingsMode: 'follow' },
-	});
+	mocks.findFirst.mockResolvedValue(mixRow());
 	mocks.update.mockImplementation(async ({ data }: any) => ({ id: 'w1', ...data }));
 });
 
@@ -94,6 +100,22 @@ describe('PATCH /api/weekly/:id', () => {
 		expect(data.name).toBe('HearItFresh Weekly · Less popular');
 		expect(data.options.settingsMode).toBe('snapshot');
 		expect(data.options.generationOptions).toEqual({ ...snapshot, isNotPopular: true });
+		expect(mocks.inngestSend).not.toHaveBeenCalled();
+	});
+
+	it('moving the refresh day still keeps the playlist for the minimum age', async () => {
+		const lastRunAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
+		mocks.findFirst.mockResolvedValue(mixRow({ playlistId: 'pl1', lastRunAt }));
+		const tomorrow = (new Date().getUTCDay() + 1) % 7;
+		const res = await patch({ refreshDay: tomorrow, timezone: 'UTC' });
+
+		expect(res.status).toBe(200);
+		const { refreshDay, nextRunAt } = mocks.update.mock.calls[0][0].data;
+		expect(refreshDay).toBe(tomorrow);
+		expect(nextRunAt.getTime() - lastRunAt.getTime()).toBeGreaterThanOrEqual(
+			WEEKLY_MIN_PLAYLIST_AGE_MS,
+		);
+		expect(nextRunAt.getUTCDay()).toBe(tomorrow);
 		expect(mocks.inngestSend).not.toHaveBeenCalled();
 	});
 });

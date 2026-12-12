@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
 	findUnique: vi.fn(),
 	update: vi.fn(),
 	updateMany: vi.fn(),
+	weeklyFindMany: vi.fn(),
+	weeklyUpdateMany: vi.fn(),
 	spotify: { createPlaylist: vi.fn(), addTracksToPlaylist: vi.fn() },
 	youtube: { createPlaylist: vi.fn(), addTracksToPlaylist: vi.fn() },
 }));
@@ -41,6 +43,10 @@ vi.mock('../lib/prisma', () => ({
 			update: mocks.update,
 			updateMany: mocks.updateMany,
 		},
+		weeklyMix: {
+			findMany: mocks.weeklyFindMany,
+			updateMany: mocks.weeklyUpdateMany,
+		},
 	},
 }));
 vi.mock('../lib/db', () => ({
@@ -49,7 +55,7 @@ vi.mock('../lib/db', () => ({
 }));
 vi.mock('../lib/helpers', () => ({ buildArtistPlaylistName: (name: string) => `Songs from ${name}` }));
 
-import { generatePlaylist } from './functions';
+import { generatePlaylist, scheduleWeeklyMixes } from './functions';
 import { SpotifyAppAccountUnavailableError } from '../lib/spotify-dummy-auth';
 import { SPOTIFY_APP_ACCOUNT_UNAVAILABLE_ERROR } from '../lib/userFacingErrors';
 
@@ -249,5 +255,36 @@ describe('generatePlaylist Inngest function', () => {
 		await expect(result).rejects.toBeTruthy();
 		expect(ran).not.toContain('create-fallback-playlist');
 		expect(mocks.discardUnwritableUserPlaylist).not.toHaveBeenCalled();
+	});
+});
+
+describe('scheduleWeeklyMixes', () => {
+	const schedule = (scheduleWeeklyMixes as any).handler as (ctx: unknown) => Promise<any>;
+	const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+
+	it('only dispatches due mixes it claimed, and moves every claimed mix into the future', async () => {
+		mocks.weeklyFindMany.mockResolvedValue([
+			{ id: 'won', userId: 'u1', refreshDay: 1, timezone: 'UTC', lastRunAt: null, nextRunAt: hourAgo },
+			{ id: 'lost', userId: 'u2', refreshDay: 1, timezone: 'UTC', lastRunAt: null, nextRunAt: hourAgo },
+			{ id: 'legacy', userId: 'u3', refreshDay: 1, timezone: 'UTC', lastRunAt: null, nextRunAt: null },
+			{ id: 'broken', userId: 'u4', refreshDay: 1, timezone: 'UTC', lastRunAt: null, nextRunAt: hourAgo },
+		]);
+		mocks.weeklyUpdateMany.mockImplementation(async ({ where }: any) => {
+			if (where.id === 'broken') throw new Error('db down');
+			return { count: where.id === 'lost' ? 0 : 1 };
+		});
+		const sendEvent = vi.fn();
+		const { step } = createStep();
+
+		await schedule({ step: { ...step, sendEvent } });
+
+		expect(sendEvent).toHaveBeenCalledTimes(1);
+		expect(sendEvent.mock.calls[0][1].map((e: any) => e.data.weeklyMixId)).toEqual(['won']);
+		for (const [{ where, data }] of mocks.weeklyUpdateMany.mock.calls) {
+			expect(where.nextRunAt).toBe(
+				where.id === 'legacy' ? null : hourAgo,
+			);
+			expect(data.nextRunAt.getTime()).toBeGreaterThan(Date.now());
+		}
 	});
 });

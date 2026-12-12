@@ -13,6 +13,11 @@ import {
 	isWeeklySettingsMode,
 	type StoredWeeklyOptions,
 } from '@/app/lib/weekly';
+import {
+	localWeekday,
+	nextWeeklyRunAt,
+	normalizeTimezone,
+} from '@/app/lib/weekly/schedule';
 import type { GenerationOptions } from '@/app/types';
 
 const MAX_SAVED_WEEKLY_MIXES = 10;
@@ -116,6 +121,10 @@ export async function POST(req: Request) {
 			: 'follow',
 	};
 
+	const now = Date.now();
+	const timezone = normalizeTimezone(body?.timezone);
+	const refreshDay = localWeekday(now, timezone);
+
 	const mix = await prisma.weeklyMix.create({
 		data: {
 			userId,
@@ -123,6 +132,14 @@ export async function POST(req: Request) {
 			name,
 			options: storedOptions as any,
 			enabled: true,
+			refreshDay,
+			timezone,
+			nextRunAt: nextWeeklyRunAt({
+				refreshDay,
+				timezone,
+				lastRunAt: new Date(now),
+				now,
+			}),
 		},
 	});
 

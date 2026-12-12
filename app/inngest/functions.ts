@@ -42,6 +42,7 @@ import {
 	resolveWeeklyGenerationOptions,
 	type StoredWeeklyOptions,
 } from '../lib/weekly';
+import { nextWeeklyRunAt } from '../lib/weekly/schedule';
 
 type OwnedPlaylist = { id: string; name: string };
 const USER_PLAYLIST_UNWRITABLE =
@@ -480,15 +481,50 @@ export const cleanupStalePlaylists = inngest.createFunction(
 
 export const scheduleWeeklyMixes = inngest.createFunction(
 	{ id: 'schedule-weekly-mixes' },
-	[{ cron: '0 6 * * 1' }, { event: 'weekly/schedule' }],
+	[{ cron: '0 * * * *' }, { event: 'weekly/schedule' }],
 	async ({ step }) => {
-		const mixes = await step.run('load-enabled-weekly-mixes', async () =>
-			prisma.weeklyMix.findMany({
-				where: { enabled: true },
-				select: { id: true, userId: true },
+		const mixes = await step.run('claim-due-weekly-mixes', async () => {
+			const now = Date.now();
+			const candidates = await prisma.weeklyMix.findMany({
+				where: {
+					enabled: true,
+					OR: [{ nextRunAt: null }, { nextRunAt: { lte: new Date(now) } }],
+				},
+				select: {
+					id: true,
+					userId: true,
+					refreshDay: true,
+					timezone: true,
+					lastRunAt: true,
+					nextRunAt: true,
+				},
 				orderBy: { createdAt: 'asc' },
-			}),
-		);
+			});
+
+			const claimed = await Promise.all(
+				candidates.map(async (mix) => {
+					const due = mix.nextRunAt !== null;
+					const nextRunAt = nextWeeklyRunAt({
+						refreshDay: mix.refreshDay,
+						timezone: mix.timezone,
+						lastRunAt: due ? new Date(now) : mix.lastRunAt,
+						now,
+					});
+					// advance before running so a failing run isn't re-claimed hourly; old-value match blocks double claims
+					try {
+						const { count } = await prisma.weeklyMix.updateMany({
+							where: { id: mix.id, nextRunAt: mix.nextRunAt },
+							data: { nextRunAt },
+						});
+						return due && count === 1 ? { id: mix.id, userId: mix.userId } : null;
+					} catch (err) {
+						console.error(`[weekly] Failed to claim mix ${mix.id}:`, err);
+						return null;
+					}
+				}),
+			);
+			return claimed.filter((m): m is { id: string; userId: string } => m !== null);
+		});
 
 		if (mixes.length === 0) return { scheduled: 0 };
 

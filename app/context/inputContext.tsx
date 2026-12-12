@@ -21,6 +21,8 @@ export type SeedRequest =
 
 export type WeeklyMixEdit = {
 	id: string;
+	/** 0 = Sunday … 6 = Saturday, in the user's local time. */
+	refreshDay: number;
 	settingsMode: WeeklySettingsMode;
 	/** Snapshot mode only: replace the saved Settings with the current ones on update. */
 	useCurrentSettings: boolean;

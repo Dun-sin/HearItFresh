@@ -112,11 +112,14 @@ model WeeklyMix {
   lastSeedIds      String[]  @default([]) @map("last_seed_ids")
   lastRunAt        DateTime? @map("last_run_at")
   lastSkippedAt    DateTime? @map("last_skipped_at")
+  refreshDay       Int       @default(1) @map("refresh_day")
+  timezone         String    @default("UTC")
+  nextRunAt        DateTime? @map("next_run_at")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
   @@unique([userId, optionsKey])
   @@index([userId])
-  @@index([enabled])
+  @@index([enabled, nextRunAt])
   @@map("weekly_mixes")
 }

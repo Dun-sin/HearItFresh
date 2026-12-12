@@ -14,6 +14,11 @@ import {
 	weeklySettingsModeOf,
 	type StoredWeeklyOptions,
 } from '@/app/lib/weekly';
+import {
+	isWeekday,
+	nextWeeklyRunAt,
+	normalizeTimezone,
+} from '@/app/lib/weekly/schedule';
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
 	Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -54,8 +59,17 @@ export async function PATCH(
 	const hasMode = body?.settingsMode !== undefined;
 	const hasOptions = body?.options !== undefined;
 	const hasSnapshot = body?.snapshot !== undefined;
+	const hasRefreshDay = body?.refreshDay !== undefined;
+	const hasTimezone = body?.timezone !== undefined;
 
-	if (!hasEnabled && !hasMode && !hasOptions && !hasSnapshot) {
+	if (
+		!hasEnabled &&
+		!hasMode &&
+		!hasOptions &&
+		!hasSnapshot &&
+		!hasRefreshDay &&
+		!hasTimezone
+	) {
 		return NextResponse.json(
 			{ error: 'Nothing to update.' },
 			{ status: 400 },
@@ -79,6 +93,19 @@ export async function PATCH(
 	) {
 		return NextResponse.json(
 			{ error: '`options` and `snapshot` must be objects.' },
+			{ status: 400 },
+		);
+	}
+
+	if (hasRefreshDay && !isWeekday(body.refreshDay)) {
+		return NextResponse.json(
+			{ error: '`refreshDay` must be a whole number from 0 (Sunday) to 6.' },
+			{ status: 400 },
+		);
+	}
+	if (hasTimezone && normalizeTimezone(body.timezone) !== body.timezone) {
+		return NextResponse.json(
+			{ error: '`timezone` must be a valid IANA time zone.' },
 			{ status: 400 },
 		);
 	}
@@ -149,6 +176,22 @@ export async function PATCH(
 	const queueFirstRun =
 		nextEnabled && !existing.enabled && !existing.playlistId && !existing.lastRunAt;
 
+	const refreshDay: number = hasRefreshDay ? body.refreshDay : existing.refreshDay;
+	const timezone: string = hasTimezone ? body.timezone : existing.timezone;
+	const reschedule =
+		refreshDay !== existing.refreshDay ||
+		timezone !== existing.timezone ||
+		(nextEnabled && !existing.enabled);
+	const now = Date.now();
+	const nextRunAt = reschedule
+		? nextWeeklyRunAt({
+				refreshDay,
+				timezone,
+				lastRunAt: queueFirstRun ? new Date(now) : existing.lastRunAt,
+				now,
+			})
+		: undefined;
+
 	let updated;
 	try {
 		updated = await prisma.weeklyMix.update({
@@ -159,6 +202,7 @@ export async function PATCH(
 					? { pausedReason: null, consecutiveSkips: 0 }
 					: {}),
 				...(queueFirstRun ? { lastSkippedAt: null } : {}),
+				...(nextRunAt ? { refreshDay, timezone, nextRunAt } : {}),
 				...(edits
 					? {
 							optionsKey: edits.optionsKey,
