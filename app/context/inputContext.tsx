@@ -10,12 +10,23 @@ import React, {
 	useRef,
 	useState,
 } from 'react';
+import type { WeeklySettingsMode } from '@/app/lib/weekly';
+import type { WorkspaceOptions } from './optionsContext';
 
 export type SeedSource = 'listening' | 'weekly' | 'library' | 'link';
 
 export type SeedRequest =
 	| { kind: 'listening' }
 	| { kind: 'playlist'; link: string };
+
+export type WeeklyMixEdit = {
+	id: string;
+	settingsMode: WeeklySettingsMode;
+	/** Snapshot mode only: replace the saved Settings with the current ones on update. */
+	useCurrentSettings: boolean;
+	/** The Options the user had before editing, put back when editing ends. */
+	restore: WorkspaceOptions;
+};
 
 interface InputContextProps {
 	artistName: RefObject<HTMLInputElement>;
@@ -33,6 +44,8 @@ interface InputContextProps {
 	clearSeedRequest: () => void;
 	weeklyRefreshKey: number;
 	bumpWeeklyRefresh: () => void;
+	editingWeeklyMix: WeeklyMixEdit | null;
+	setEditingWeeklyMix: React.Dispatch<React.SetStateAction<WeeklyMixEdit | null>>;
 }
 
 const InputContext = createContext<InputContextProps | undefined>(undefined);
@@ -45,6 +58,8 @@ const InputProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 	const [seedSource, setSeedSource] = useState<SeedSource | null>(null);
 	const [seedRequest, setSeedRequest] = useState<SeedRequest | null>(null);
 	const [weeklyRefreshKey, setWeeklyRefreshKey] = useState(0);
+	const [editingWeeklyMix, setEditingWeeklyMix] =
+		useState<WeeklyMixEdit | null>(null);
 
 	const setPlaylistLink = useCallback((link: string) => {
 		if (spotifyPlaylist.current && spotifyPlaylist.current.value !== link) {
@@ -75,6 +90,8 @@ const InputProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 			clearSeedRequest,
 			weeklyRefreshKey,
 			bumpWeeklyRefresh,
+			editingWeeklyMix,
+			setEditingWeeklyMix,
 		}),
 		[
 			artistArray,
@@ -87,6 +104,7 @@ const InputProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 			clearSeedRequest,
 			weeklyRefreshKey,
 			bumpWeeklyRefresh,
+			editingWeeklyMix,
 		],
 	);
 

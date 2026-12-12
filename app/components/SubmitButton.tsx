@@ -103,6 +103,7 @@ const SubmitButton = () => {
 		seedRequest,
 		clearSeedRequest,
 		bumpWeeklyRefresh,
+		editingWeeklyMix,
 	} = useInput();
 	const { source: seedSource } = useSeedSource();
 	const { setHistory } = useHistory();
@@ -1390,24 +1391,26 @@ const SubmitButton = () => {
 					artistName={selectedArtist.name}
 				/>
 			)}
-			<SubmitButtionContainer
-				handleSubmit={handleSubmit}
-				onCancel={handleCancel}
-				onReset={handleReset}
-				failed={failed}
-				errorMessage={errorMessage}
-				canRetry={
-					themesOnly ||
-					(extractedSongs.length > 0 &&
-						selectedSeedIds.size >= MIN_SEEDS &&
-						hasEnoughArtistSeeds)
-				}
-				btnText={btnText}
-				btnClass={btnClass}
-				disabled={isBlocked}
-				startedAt={generationStartedAt}
-				artistName={generationArtistName}
-			/>
+			{!(isWeeklyTab && editingWeeklyMix) && (
+				<SubmitButtionContainer
+					handleSubmit={handleSubmit}
+					onCancel={handleCancel}
+					onReset={handleReset}
+					failed={failed}
+					errorMessage={errorMessage}
+					canRetry={
+						themesOnly ||
+						(extractedSongs.length > 0 &&
+							selectedSeedIds.size >= MIN_SEEDS &&
+							hasEnoughArtistSeeds)
+					}
+					btnText={btnText}
+					btnClass={btnClass}
+					disabled={isBlocked}
+					startedAt={generationStartedAt}
+					artistName={generationArtistName}
+				/>
+			)}
 			{showConnectPrompt && (
 				<ConnectYoutubePrompt
 					onConnect={handleConnectPromptConnect}

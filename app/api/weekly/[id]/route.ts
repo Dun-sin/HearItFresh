@@ -3,7 +3,23 @@ import prisma from '@/app/lib/prisma';
 import { inngest } from '@/app/inngest/client';
 import { findConnection } from '@/app/lib/db';
 import { getSessionUserId } from '@/app/lib/session';
-import { MAX_ACTIVE_WEEKLY_MIXES } from '@/app/lib/weekly';
+import {
+	MAX_ACTIVE_WEEKLY_MIXES,
+	buildWeeklyMixName,
+	buildWeeklyOptionsKey,
+	editWeeklyGenerationOptions,
+	isWeeklySettingsMode,
+	storedGenerationOptions,
+	weeklyIdentityOf,
+	weeklySettingsModeOf,
+	type StoredWeeklyOptions,
+} from '@/app/lib/weekly';
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+	Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+const isUniqueViolation = (err: unknown) =>
+	(err as { code?: string } | null)?.code === 'P2002';
 
 export async function PATCH(
 	req: Request,
@@ -34,14 +50,40 @@ export async function PATCH(
 		);
 	}
 
-	if (typeof body?.enabled !== 'boolean') {
+	const hasEnabled = body?.enabled !== undefined;
+	const hasMode = body?.settingsMode !== undefined;
+	const hasOptions = body?.options !== undefined;
+	const hasSnapshot = body?.snapshot !== undefined;
+
+	if (!hasEnabled && !hasMode && !hasOptions && !hasSnapshot) {
 		return NextResponse.json(
-			{ error: '`enabled` boolean is required.' },
+			{ error: 'Nothing to update.' },
+			{ status: 400 },
+		);
+	}
+	if (hasEnabled && typeof body.enabled !== 'boolean') {
+		return NextResponse.json(
+			{ error: '`enabled` must be a boolean.' },
+			{ status: 400 },
+		);
+	}
+	if (hasMode && !isWeeklySettingsMode(body.settingsMode)) {
+		return NextResponse.json(
+			{ error: '`settingsMode` must be "follow" or "snapshot".' },
+			{ status: 400 },
+		);
+	}
+	if (
+		(hasOptions && !isPlainObject(body.options)) ||
+		(hasSnapshot && !isPlainObject(body.snapshot))
+	) {
+		return NextResponse.json(
+			{ error: '`options` and `snapshot` must be objects.' },
 			{ status: 400 },
 		);
 	}
 
-	const nextEnabled = body.enabled;
+	const nextEnabled: boolean = hasEnabled ? body.enabled : existing.enabled;
 
 	if (nextEnabled && !existing.enabled) {
 		const connection = await findConnection(userId, 'spotify');
@@ -65,19 +107,80 @@ export async function PATCH(
 		}
 	}
 
-	const queueFirstRun =
-		nextEnabled && !existing.playlistId && !existing.lastRunAt;
+	const stored = (existing.options ?? {}) as unknown as StoredWeeklyOptions;
+	type Edits = { optionsKey: string; name: string; options: StoredWeeklyOptions };
+	let edits: Edits | null = null;
 
-	const updated = await prisma.weeklyMix.update({
-		where: { id: existing.id },
-		data: {
-			enabled: nextEnabled,
-			...(nextEnabled
-				? { pausedReason: null, consecutiveSkips: 0 }
-				: {}),
-			...(queueFirstRun ? { lastSkippedAt: null } : {}),
-		},
-	});
+	if (hasMode || hasOptions || hasSnapshot) {
+		const nextStored: StoredWeeklyOptions = {
+			...stored,
+			generationOptions: editWeeklyGenerationOptions(
+				storedGenerationOptions(stored),
+				{
+					options: hasOptions ? body.options : undefined,
+					snapshot: hasSnapshot ? body.snapshot : undefined,
+				},
+			),
+			settingsMode: hasMode ? body.settingsMode : weeklySettingsModeOf(stored),
+		};
+		const identity = weeklyIdentityOf(nextStored);
+		const optionsKey = buildWeeklyOptionsKey(identity);
+
+		if (optionsKey !== existing.optionsKey) {
+			const clash = await prisma.weeklyMix.findUnique({
+				where: { userId_optionsKey: { userId, optionsKey } },
+				select: { name: true },
+			});
+			if (clash) {
+				return NextResponse.json(
+					{ error: `You already have "${clash.name}" with these options.` },
+					{ status: 409 },
+				);
+			}
+		}
+
+		edits = {
+			optionsKey,
+			name: buildWeeklyMixName(identity).slice(0, 100),
+			options: nextStored,
+		};
+	}
+
+	const queueFirstRun =
+		nextEnabled && !existing.enabled && !existing.playlistId && !existing.lastRunAt;
+
+	let updated;
+	try {
+		updated = await prisma.weeklyMix.update({
+			where: { id: existing.id },
+			data: {
+				enabled: nextEnabled,
+				...(nextEnabled && !existing.enabled
+					? { pausedReason: null, consecutiveSkips: 0 }
+					: {}),
+				...(queueFirstRun ? { lastSkippedAt: null } : {}),
+				...(edits
+					? {
+							optionsKey: edits.optionsKey,
+							name: edits.name,
+							options: edits.options as any,
+						}
+					: {}),
+			},
+		});
+	} catch (err) {
+		if (isUniqueViolation(err)) {
+			return NextResponse.json(
+				{ error: 'You already have a Weekly mix with these options.' },
+				{ status: 409 },
+			);
+		}
+		console.error('[api/weekly/:id] Failed to update weekly mix:', err);
+		return NextResponse.json(
+			{ error: 'Could not update the Weekly mix.' },
+			{ status: 500 },
+		);
+	}
 
 	if (queueFirstRun) {
 		try {

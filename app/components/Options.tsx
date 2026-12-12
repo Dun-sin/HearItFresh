@@ -1,13 +1,21 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from '@iconify/react';
+import { useInput } from '@/app/context/inputContext';
 import { useOptions } from '@/app/context/optionsContext';
 import { useGeneralState } from '@/app/context/generalStateContext';
 import useSeedSource from '@/app/hooks/useSeedSource';
 import ArtistSearchInput from './ArtistSearchInput';
 import YearFilter from './YearFilter';
 import { openSettingsModal } from './Header';
+
+const OPEN_OPTIONS_EVENT = 'hearitfresh:open-options';
+
+export function openOptionsCard() {
+	if (typeof window === 'undefined') return;
+	window.dispatchEvent(new CustomEvent(OPEN_OPTIONS_EVENT));
+}
 
 const TogglePill = ({ checked }: { checked: boolean }) => (
 	<span
@@ -39,10 +47,30 @@ const Options = () => {
 	} = useOptions();
 	const { provider } = useGeneralState();
 	const { source: seedSource } = useSeedSource();
+	const { editingWeeklyMix } = useInput();
 	const [open, setOpen] = useState(false);
 	const [searchOpen, setSearchOpen] = useState(false);
+	const sectionRef = useRef<HTMLElement>(null);
+
+	useEffect(() => {
+		const handler = () => {
+			setOpen(true);
+			const reduceMotion = window.matchMedia(
+				'(prefers-reduced-motion: reduce)',
+			).matches;
+			requestAnimationFrame(() =>
+				sectionRef.current?.scrollIntoView({
+					behavior: reduceMotion ? 'auto' : 'smooth',
+					block: 'start',
+				}),
+			);
+		};
+		window.addEventListener(OPEN_OPTIONS_EVENT, handler);
+		return () => window.removeEventListener(OPEN_OPTIONS_EVENT, handler);
+	}, []);
 
 	const isWeeklyMode = seedSource === 'weekly';
+	const editingMix = isWeeklyMode ? editingWeeklyMix : null;
 	const artistModeDisabled = provider === 'youtube' || isWeeklyMode;
 	const differentSoundDisabled = soundMix !== null;
 	const artistToggleActive =
@@ -65,7 +93,11 @@ const Options = () => {
 
 	return (
 		/* Collapsible Options card: outer 32px, padding 12px -> direct children 20px */
-		<section className='rounded-[32px] bg-surface p-3 shadow-card dark:shadow-card-dark flex flex-col gap-3'>
+		<section
+			ref={sectionRef}
+			className={`scroll-mt-4 rounded-[32px] bg-surface p-3 shadow-card dark:shadow-card-dark flex flex-col gap-3 ${
+				editingMix ? 'ring-1 ring-inset ring-brand/40' : ''
+			}`}>
 			<button
 				type='button'
 				aria-expanded={open}
@@ -104,6 +136,13 @@ const Options = () => {
 					<path d='m6 9 6 6 6-6' />
 				</svg>
 			</button>
+
+			{editingMix && (
+				<p className='-mt-2 px-3 text-t-sm text-brand'>
+					You&apos;re editing a weekly mix. Save your changes on the mix
+					above.
+				</p>
+			)}
 
 			{open && (
 				<div className='animate-panel-enter flex flex-col gap-3'>

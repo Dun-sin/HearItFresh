@@ -1,5 +1,6 @@
 import type { GenerationOptions } from '@/app/types';
 import type { YearRange } from '../releaseYear/range';
+import { isThemeSlug, type ThemeFilters } from '../themes/slugs';
 import { sanitizeUserSettings } from '../userSettings';
 import { cleanMusicMetadata } from '../utils';
 
@@ -34,11 +35,128 @@ export type WeeklyIdentityOptions = {
 	yearRange?: YearRange | null;
 };
 
+/** 'follow' runs with the user's current Settings; 'snapshot' runs with the Settings saved on the mix. */
+export type WeeklySettingsMode = 'follow' | 'snapshot';
+
 /** Full snapshot stored in WeeklyMix.options JSON column (identity Options + snapshotted Settings). */
 export type StoredWeeklyOptions = {
 	generationOptions: GenerationOptions;
 	artist?: WeeklyArtistSelection | null;
+	settingsMode?: WeeklySettingsMode;
 };
+
+export const isWeeklySettingsMode = (v: unknown): v is WeeklySettingsMode =>
+	v === 'follow' || v === 'snapshot';
+
+// mixes saved before modes existed have none and already follow live Settings
+export const weeklySettingsModeOf = (
+	stored?: Pick<StoredWeeklyOptions, 'settingsMode'> | null,
+): WeeklySettingsMode =>
+	stored?.settingsMode === 'snapshot' ? 'snapshot' : 'follow';
+
+const DEFAULT_GENERATION_OPTIONS: GenerationOptions = {
+	isNotPopular: false,
+	isDifferent: false,
+};
+
+export const storedGenerationOptions = (
+	stored?: StoredWeeklyOptions | null,
+): GenerationOptions => stored?.generationOptions ?? DEFAULT_GENERATION_OPTIONS;
+
+export function weeklyIdentityOf(
+	stored?: StoredWeeklyOptions | null,
+): WeeklyIdentityOptions {
+	const gen = storedGenerationOptions(stored);
+	return {
+		isNotPopular: gen.isNotPopular,
+		isDifferentSound: gen.isDifferentSound,
+		artist: stored?.artist ?? null,
+		yearRange: gen.yearRange,
+	};
+}
+
+const sanitizeYear = (raw: unknown): number | undefined => {
+	if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+	const yr = Math.trunc(raw);
+	return yr >= 1900 && yr <= 2100 ? yr : undefined;
+};
+
+const sanitizePct = (raw: unknown): number | undefined => {
+	if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+	return raw >= 0 && raw <= 100 ? Math.round(raw) : undefined;
+};
+
+const sanitizeThemeFilters = (raw: unknown): ThemeFilters | undefined => {
+	if (!raw || typeof raw !== 'object') return undefined;
+	const clean: ThemeFilters = {};
+	for (const [slug, state] of Object.entries(raw as Record<string, unknown>)) {
+		if (isThemeSlug(slug) && state === 'restrict') {
+			clean[slug] = 'restrict';
+		}
+	}
+	return Object.keys(clean).length > 0 ? clean : undefined;
+};
+
+/** Sanitizes untrusted client options into the shape stored on a Weekly mix. */
+export function buildWeeklyGenerationOptions(
+	raw: Partial<GenerationOptions>,
+): GenerationOptions {
+	const themeFilters = sanitizeThemeFilters(raw.themeFilters);
+	const paceFast = sanitizePct(raw.paceMix?.fast);
+	const soundSimilar = sanitizePct(raw.soundMix?.similar);
+	const yearFrom = sanitizeYear(raw.yearRange?.from);
+	const yearTo = sanitizeYear(raw.yearRange?.to);
+	const yearRange =
+		yearFrom !== undefined || yearTo !== undefined
+			? {
+					...(yearFrom !== undefined ? { from: yearFrom } : {}),
+					...(yearTo !== undefined ? { to: yearTo } : {}),
+				}
+			: undefined;
+
+	return {
+		isNotPopular: Boolean(raw.isNotPopular),
+		isDifferent: Boolean(raw.isDifferent),
+		...(raw.isDifferentSound ? { isDifferentSound: true } : {}),
+		...(raw.ignoreGenre ? { ignoreGenre: true } : {}),
+		...(themeFilters ? { themeFilters } : {}),
+		...(paceFast !== undefined ? { paceMix: { fast: paceFast } } : {}),
+		...(!raw.isDifferentSound && soundSimilar !== undefined
+			? { soundMix: { similar: soundSimilar } }
+			: {}),
+		...(yearRange ? { yearRange } : {}),
+	};
+}
+
+/** Applies an edit; omitted parts keep their stored values, and a given part replaces its stored part entirely. */
+export function editWeeklyGenerationOptions(
+	current: GenerationOptions,
+	edit: {
+		options?: Partial<GenerationOptions>;
+		snapshot?: Partial<GenerationOptions>;
+	},
+): GenerationOptions {
+	const identity = edit.options
+		? {
+				isNotPopular: edit.options.isNotPopular,
+				isDifferentSound: edit.options.isDifferentSound,
+				yearRange: edit.options.yearRange,
+				...(typeof edit.options.isDifferent === 'boolean'
+					? { isDifferent: edit.options.isDifferent }
+					: {}),
+			}
+		: {};
+	const settings = edit.snapshot
+		? {
+				themeFilters: edit.snapshot.themeFilters,
+				paceMix: edit.snapshot.paceMix,
+				soundMix: edit.snapshot.soundMix,
+				ignoreGenre: edit.snapshot.ignoreGenre,
+			}
+		: {};
+
+	return buildWeeklyGenerationOptions({ ...current, ...identity, ...settings });
+}
 
 const normalizeYear = (value: unknown): number | null =>
 	typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : null;
@@ -88,6 +206,39 @@ export function applyUserSettingsToWeeklyOptions(
 			? { soundMix: settings.soundMix }
 			: {}),
 	};
+}
+
+export function resolveWeeklyGenerationOptions(
+	stored: StoredWeeklyOptions | null | undefined,
+	userSettings: unknown,
+): GenerationOptions {
+	const gen = storedGenerationOptions(stored);
+	return weeklySettingsModeOf(stored) === 'follow'
+		? applyUserSettingsToWeeklyOptions(gen, userSettings)
+		: gen;
+}
+
+const settingsKey = (gen: GenerationOptions) =>
+	JSON.stringify([
+		Object.keys(gen.themeFilters ?? {}).sort(),
+		gen.paceMix?.fast ?? null,
+		gen.soundMix?.similar ?? null,
+		Boolean(gen.ignoreGenre),
+	]);
+
+export const sameWeeklySettings = (a: GenerationOptions, b: GenerationOptions) =>
+	settingsKey(a) === settingsKey(b);
+
+export function describeWeeklySettings(gen: GenerationOptions): string[] {
+	const labels: string[] = [];
+	const themes = Object.keys(gen.themeFilters ?? {}).length;
+	if (themes > 0) {
+		labels.push(`${themes} theme${themes === 1 ? '' : 's'} restricted`);
+	}
+	if (gen.paceMix) labels.push(`${gen.paceMix.fast}% fast`);
+	if (gen.soundMix) labels.push(`${gen.soundMix.similar}% similar sound`);
+	if (gen.ignoreGenre) labels.push('Ignoring genre');
+	return labels;
 }
 
 export function formatYearRangeLabel(yearRange?: YearRange | null): string | null {

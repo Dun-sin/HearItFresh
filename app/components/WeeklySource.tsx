@@ -9,16 +9,27 @@ import { useAuth } from '@/app/context/authContext';
 import { useInput } from '@/app/context/inputContext';
 import { useOptions } from '@/app/context/optionsContext';
 import { connectUrl } from '@/app/lib/clientUtils';
+import { hasYearRange } from '@/app/lib/releaseYear/range';
+import { openOptionsCard } from './Options';
 import {
 	MAX_ACTIVE_WEEKLY_MIXES,
+	buildWeeklyGenerationOptions,
 	buildWeeklyMixName,
+	buildWeeklyOptionLabels,
 	buildWeeklyOptionsKey,
+	describeWeeklySettings,
+	sameWeeklySettings,
+	storedGenerationOptions,
+	weeklySettingsModeOf,
+	type StoredWeeklyOptions,
+	type WeeklySettingsMode,
 } from '@/app/lib/weekly';
 
 export type WeeklyMixItem = {
 	id: string;
 	optionsKey: string;
 	name: string;
+	options: StoredWeeklyOptions | null;
 	enabled: boolean;
 	pausedReason: string | null;
 	consecutiveSkips: number;
@@ -55,19 +66,126 @@ const formatUpdatedDate = (value: string) =>
 		year: 'numeric',
 	});
 
+const settingsSummary = (labels: string[]) =>
+	labels.length > 0
+		? labels.map((l) => l[0].toLowerCase() + l.slice(1)).join(', ')
+		: 'no filters';
+
 const WeeklySource = () => {
 	const { user, exitGuestMode } = useAuth();
-	const { weeklyRefreshKey } = useInput();
+	const { weeklyRefreshKey, editingWeeklyMix, setEditingWeeklyMix } =
+		useInput();
 	const {
 		isNotPopularArtists,
 		isDifferentSound,
 		yearRange,
+		themeFilters,
+		paceMix,
+		soundMix,
+		ignoreGenre,
+		applyWorkspaceOptions,
 	} = useOptions();
 
 	const [state, setState] = useState<LoadState>({ status: 'loading' });
 	const [busyId, setBusyId] = useState<string | null>(null);
 
 	const userId = user?.user_id;
+
+	const editingRef = useRef(editingWeeklyMix);
+	editingRef.current = editingWeeklyMix;
+	const applyWorkspaceOptionsRef = useRef(applyWorkspaceOptions);
+	applyWorkspaceOptionsRef.current = applyWorkspaceOptions;
+
+	// leaving the Weekly tab mid-edit must not strand the mix's options in the workspace
+	useEffect(
+		() => () => {
+			const edit = editingRef.current;
+			if (!edit) return;
+			applyWorkspaceOptionsRef.current(edit.restore);
+			setEditingWeeklyMix(null);
+		},
+		[setEditingWeeklyMix],
+	);
+
+	const startEdit = (mix: WeeklyMixItem) => {
+		const gen = storedGenerationOptions(mix.options);
+		setEditingWeeklyMix((prev) => ({
+			id: mix.id,
+			settingsMode: weeklySettingsModeOf(mix.options),
+			useCurrentSettings: false,
+			restore: prev?.restore ?? {
+				isNotPopular: isNotPopularArtists,
+				isDifferentSound,
+				yearRange,
+			},
+		}));
+		applyWorkspaceOptions({
+			isNotPopular: gen.isNotPopular,
+			isDifferentSound: Boolean(gen.isDifferentSound),
+			yearRange: gen.yearRange ?? {},
+		});
+	};
+
+	const cancelEdit = () => {
+		if (!editingWeeklyMix) return;
+		applyWorkspaceOptions(editingWeeklyMix.restore);
+		setEditingWeeklyMix(null);
+	};
+
+	const setEditMode = (settingsMode: WeeklySettingsMode) =>
+		setEditingWeeklyMix((prev) =>
+			prev ? { ...prev, settingsMode, useCurrentSettings: false } : prev,
+		);
+
+	const setUseCurrentSettings = (useCurrentSettings: boolean) =>
+		setEditingWeeklyMix((prev) =>
+			prev ? { ...prev, useCurrentSettings } : prev,
+		);
+
+	const [savingEdit, setSavingEdit] = useState(false);
+
+	const saveEdit = async () => {
+		const edit = editingWeeklyMix;
+		if (!edit || savingEdit) return;
+		setSavingEdit(true);
+		try {
+			const { data } = await axios.patch(`/api/weekly/${edit.id}`, {
+				options: {
+					isNotPopular: isNotPopularArtists,
+					isDifferentSound: isDifferentSound || undefined,
+					yearRange: hasYearRange(yearRange) ? yearRange : undefined,
+				},
+				settingsMode: edit.settingsMode,
+				...(edit.settingsMode === 'snapshot' && edit.useCurrentSettings
+					? {
+							snapshot: {
+								ignoreGenre: ignoreGenre || undefined,
+								themeFilters,
+								paceMix: paceMix ?? undefined,
+								soundMix: isDifferentSound
+									? undefined
+									: (soundMix ?? undefined),
+							},
+						}
+					: {}),
+			});
+			setState((prev) =>
+				prev.status === 'ready'
+					? {
+							status: 'ready',
+							mixes: prev.mixes.map((m) => (m.id === edit.id ? data.mix : m)),
+						}
+					: prev,
+			);
+			applyWorkspaceOptions(edit.restore);
+			setEditingWeeklyMix(null);
+			toast.success('Changes saved. Your playlist updates next Monday.');
+		} catch (err: any) {
+			toast.error(err?.response?.data?.error || 'Could not save your changes.');
+		} finally {
+			setSavingEdit(false);
+		}
+	};
 
 	useEffect(() => {
 		if (!userId) return;
@@ -168,10 +286,27 @@ const WeeklySource = () => {
 		yearRange,
 	};
 	const draftName = buildWeeklyMixName(currentIdentity);
+	const draftOptionLabels = buildWeeklyOptionLabels(currentIdentity);
 	const draftKey = buildWeeklyOptionsKey(currentIdentity);
 
 	const activeCount = mixes.filter((m) => m.enabled).length;
-	const alreadyExists = mixes.some((m) => m.optionsKey === draftKey);
+	const alreadyExists = mixes.some(
+		(m) => m.optionsKey === draftKey && m.id !== editingWeeklyMix?.id,
+	);
+	const editingMix = editingWeeklyMix
+		? mixes.find((m) => m.id === editingWeeklyMix.id)
+		: undefined;
+	const currentSettings = buildWeeklyGenerationOptions({
+		isDifferentSound,
+		themeFilters,
+		paceMix: paceMix ?? undefined,
+		soundMix: soundMix ?? undefined,
+		ignoreGenre,
+	});
+	const savedSettings = storedGenerationOptions(editingMix?.options);
+	const currentSummary = settingsSummary(describeWeeklySettings(currentSettings));
+	const savedSummary = settingsSummary(describeWeeklySettings(savedSettings));
+	const settingsDiffer = !sameWeeklySettings(currentSettings, savedSettings);
 	const atActiveCap = activeCount >= MAX_ACTIVE_WEEKLY_MIXES;
 	const needsReconnect = mixes.some(
 		(m) => m.pausedReason === 'reconnect_required',
@@ -213,6 +348,7 @@ const WeeklySource = () => {
 		setBusyId(mix.id);
 		try {
 			await axios.delete(`/api/weekly/${mix.id}`);
+			if (editingWeeklyMix?.id === mix.id) cancelEdit();
 			setState((prev) =>
 				prev.status === 'ready'
 					? {
@@ -230,6 +366,143 @@ const WeeklySource = () => {
 			setBusyId(null);
 		}
 	};
+
+	const hasChanges =
+		Boolean(editingWeeklyMix && editingMix) &&
+		(draftKey !== editingMix?.optionsKey ||
+			editingWeeklyMix?.settingsMode !==
+				weeklySettingsModeOf(editingMix?.options) ||
+			(editingWeeklyMix?.settingsMode === 'snapshot' &&
+				editingWeeklyMix.useCurrentSettings &&
+				settingsDiffer));
+
+	const editForm = editingWeeklyMix && (
+		<div className='animate-panel-enter border-t border-line/[0.08]'>
+			<div className='flex flex-col gap-5 px-2.5 py-3'>
+				<section aria-labelledby='weekly-edit-options' className='flex flex-col gap-2'>
+					<div className='flex items-center justify-between gap-3'>
+						<h4 id='weekly-edit-options' className='text-t-sm font-semibold text-ink'>
+							Options
+						</h4>
+						<button
+							type='button'
+							onClick={openOptionsCard}
+							className='inline-flex items-center gap-1 rounded-[8px] text-t-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60'>
+							Change options
+							<Icon
+								icon='material-symbols:arrow-downward-rounded'
+								className='h-3.5 w-3.5'
+							/>
+						</button>
+					</div>
+					<div className='flex flex-wrap items-center gap-1'>
+						{draftOptionLabels.length > 0 ? (
+							draftOptionLabels.map((label) => (
+								<span
+									key={label}
+									className='rounded-[8px] bg-brand/15 px-2 py-0.5 text-t-sm font-medium text-brand'>
+									{label}
+								</span>
+							))
+						) : (
+							<span className='text-t-sm text-ink-muted'>
+								None, just your top listens
+							</span>
+						)}
+					</div>
+					{alreadyExists && (
+						<p role='alert' className='text-t-sm font-medium text-blocked'>
+							Another of your mixes already uses these options. Change them to
+							save.
+						</p>
+					)}
+				</section>
+
+				<section aria-labelledby='weekly-edit-settings' className='flex flex-col gap-2'>
+					<div className='flex flex-col gap-0.5'>
+						<h4 id='weekly-edit-settings' className='text-t-sm font-semibold text-ink'>
+							Settings
+						</h4>
+						<p id='weekly-edit-settings-question' className='text-t-sm text-ink-muted'>
+							When you change your Settings, should this mix change too?
+						</p>
+					</div>
+					<div
+						role='radiogroup'
+						aria-labelledby='weekly-edit-settings-question'
+						className='grid grid-cols-2 gap-1 rounded-[16px] bg-surface-subtle p-1'>
+						{(
+							[
+								{ mode: 'follow', label: 'Yes, follow them' },
+								{ mode: 'snapshot', label: 'No, keep it as is' },
+							] as const
+						).map(({ mode, label }) => {
+							const selected = editingWeeklyMix.settingsMode === mode;
+							return (
+								<button
+									key={mode}
+									type='button'
+									role='radio'
+									aria-checked={selected}
+									onClick={() => setEditMode(mode)}
+									className={`flex h-9 items-center justify-center rounded-[12px] px-2 text-t-sm font-semibold transition-[background-color,color,transform] duration-150 ease-ease-out-expo active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
+										selected
+											? 'bg-surface text-ink shadow-sm'
+											: 'text-ink-muted hover:text-ink'
+									}`}>
+									{label}
+								</button>
+							);
+						})}
+					</div>
+					<div className='flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1'>
+						<p className='text-t-sm text-ink-muted'>
+							{editingWeeklyMix.settingsMode === 'follow'
+								? `Right now that's ${currentSummary}.`
+								: editingWeeklyMix.useCurrentSettings
+									? `Will save your current Settings: ${currentSummary}.`
+									: `Saved with this mix: ${savedSummary}.${settingsDiffer ? '' : ' Same as your Settings now.'}`}
+						</p>
+						{editingWeeklyMix.settingsMode === 'snapshot' &&
+							(settingsDiffer || editingWeeklyMix.useCurrentSettings) && (
+								<button
+									type='button'
+									onClick={() =>
+										setUseCurrentSettings(!editingWeeklyMix.useCurrentSettings)
+									}
+									className='rounded-[8px] text-t-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60'>
+									{editingWeeklyMix.useCurrentSettings
+										? 'Keep the saved ones'
+										: 'Use my current Settings'}
+								</button>
+							)}
+					</div>
+				</section>
+			</div>
+
+			<div className='flex flex-wrap items-center justify-between gap-2 border-t border-line/[0.08] px-2.5 py-2.5'>
+				<p aria-live='polite' className='text-t-sm text-ink-muted'>
+					{hasChanges ? 'Your playlist updates next Monday.' : 'No changes yet.'}
+				</p>
+				<div className='flex gap-2'>
+					<button
+						type='button'
+						onClick={cancelEdit}
+						disabled={savingEdit}
+						className='h-9 rounded-[12px] bg-surface-subtle px-4 text-t-sm font-semibold text-ink transition-[background-color,transform] duration-150 ease-ease-out-expo hover:bg-surface-elevated active:scale-[0.98] disabled:opacity-50'>
+						Cancel
+					</button>
+					<button
+						type='button'
+						onClick={saveEdit}
+						disabled={!hasChanges || savingEdit || alreadyExists}
+						className='h-9 rounded-[12px] bg-brand px-4 text-t-sm font-semibold text-white transition-[background-color,transform,opacity] duration-150 ease-ease-out-expo hover:bg-brand-hover active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-brand disabled:active:scale-100'>
+						{savingEdit ? 'Saving…' : 'Save changes'}
+					</button>
+				</div>
+			</div>
+		</div>
+	);
 
 	return (
 		<div className='flex flex-col gap-3'>
@@ -253,33 +526,34 @@ const WeeklySource = () => {
 				</div>
 			)}
 
-			{/* Draft preview driven by the Options card below */}
-			<div className='flex items-center justify-between gap-3 rounded-[20px] bg-surface-subtle p-3'>
-				<div className='flex items-center gap-2.5 min-w-0'>
-					<span className='flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-brand/15 text-brand'>
-						<Icon
-							icon='material-symbols:event-repeat-rounded'
-							className='h-4 w-4'
-						/>
-					</span>
-					<div className='min-w-0'>
-						<p className='text-t-md font-semibold text-ink truncate'>
-							{draftName}
-						</p>
-						<p className='text-t-sm text-ink-muted'>
-							{alreadyExists
-								? 'Already saved below — toggle it on or tweak Options for another.'
-								: atActiveCap
-									? `Limit reached (${MAX_ACTIVE_WEEKLY_MIXES} active) — turn one off below to save another.`
-									: 'Refreshes every Monday from your top listens. Week 1 generates on save.'}
-						</p>
+			{!editingWeeklyMix && (
+				<div className='flex items-center justify-between gap-3 rounded-[20px] bg-surface-subtle p-3'>
+					<div className='flex items-center gap-2.5 min-w-0'>
+						<span className='flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-brand/15 text-brand'>
+							<Icon
+								icon='material-symbols:event-repeat-rounded'
+								className='h-4 w-4'
+							/>
+						</span>
+						<div className='min-w-0'>
+							<p className='text-t-md font-semibold text-ink truncate'>
+								{draftName}
+							</p>
+							<p className='text-t-sm text-ink-muted'>
+								{alreadyExists
+									? 'Already saved below — toggle it on or tweak Options for another.'
+									: atActiveCap
+										? `Limit reached (${MAX_ACTIVE_WEEKLY_MIXES} active) — turn one off below to save another.`
+										: 'Refreshes every Monday from your top listens. Week 1 generates on save.'}
+							</p>
+						</div>
 					</div>
-				</div>
 
-				<span className='shrink-0 rounded-[8px] bg-surface px-2 py-0.5 text-t-sm font-semibold text-ink-muted tabular-nums'>
-					{activeCount} / {MAX_ACTIVE_WEEKLY_MIXES} active
-				</span>
-			</div>
+					<span className='shrink-0 rounded-[8px] bg-surface px-2 py-0.5 text-t-sm font-semibold text-ink-muted tabular-nums'>
+						{activeCount} / {MAX_ACTIVE_WEEKLY_MIXES} active
+					</span>
+				</div>
+			)}
 
 			{state.status === 'loading' && (
 				<div className='rounded-[20px] bg-surface-subtle px-4 py-3 text-t-sm text-ink-muted'>
@@ -310,6 +584,7 @@ const WeeklySource = () => {
 					<div className='flex flex-col gap-2'>
 						{mixes.map((mix) => {
 							const isBusy = busyId === mix.id;
+							const isEditing = editingWeeklyMix?.id === mix.id;
 							const firstRun = getFirstRunState(mix);
 							const statusText =
 								mix.pausedReason === 'reconnect_required'
@@ -329,79 +604,111 @@ const WeeklySource = () => {
 							return (
 								<div
 									key={mix.id}
-									className='flex items-center justify-between gap-3 rounded-[12px] bg-surface p-2.5 ring-1 ring-inset ring-line/[0.06]'>
-									<div className='min-w-0 flex-1 flex flex-col gap-0.5'>
-										<span className='text-t-md font-medium text-ink truncate'>
-											{mix.name}
-										</span>
-										<div className='flex flex-wrap items-center gap-2 text-t-sm text-ink-muted'>
-											<span
-												aria-live='polite'
-												className={`inline-flex items-center gap-1 ${
-													mix.pausedReason === 'reconnect_required'
-														? 'text-blocked font-medium'
-														: ''
-												}`}>
-												{firstRun === 'generating' && (
-													<Icon
-														icon='mdi:loading'
-														className='h-3.5 w-3.5 animate-spin'
-													/>
-												)}
-												{statusText}
+									className={`rounded-[12px] bg-surface ring-1 ring-inset ${
+										isEditing ? 'ring-brand/60' : 'ring-line/[0.06]'
+									}`}>
+									<div className='flex items-center justify-between gap-3 p-2.5'>
+										<div className='min-w-0 flex-1 flex flex-col gap-0.5'>
+											<span className='text-t-md font-medium text-ink truncate'>
+												{isEditing ? draftName : mix.name}
 											</span>
-											{mix.playlistLink && (
-												<>
-													<span aria-hidden='true' className='text-ink-faint'>
-														·
-													</span>
-													<a
-														href={mix.playlistLink}
-														target='_blank'
-														rel='noopener noreferrer'
-														className='inline-flex items-center gap-0.5 font-medium text-brand hover:underline'>
-														<span>Spotify</span>
+											<div className='flex flex-wrap items-center gap-2 text-t-sm text-ink-muted'>
+												<span
+													aria-live='polite'
+													className={`inline-flex items-center gap-1 ${
+														mix.pausedReason === 'reconnect_required'
+															? 'text-blocked font-medium'
+															: ''
+													}`}>
+													{firstRun === 'generating' && (
 														<Icon
-															icon='material-symbols:open-in-new-rounded'
-															className='h-3 w-3'
+															icon='mdi:loading'
+															className='h-3.5 w-3.5 animate-spin'
 														/>
-													</a>
-												</>
-											)}
+													)}
+													{statusText}
+												</span>
+												{!isEditing && (
+													<>
+														<span aria-hidden='true' className='text-ink-faint'>
+															·
+														</span>
+														<span>
+															{weeklySettingsModeOf(mix.options) === 'snapshot'
+																? 'Keeps saved Settings'
+																: 'Follows your Settings'}
+														</span>
+													</>
+												)}
+												{mix.playlistLink && (
+													<>
+														<span aria-hidden='true' className='text-ink-faint'>
+															·
+														</span>
+														<a
+															href={mix.playlistLink}
+															target='_blank'
+															rel='noopener noreferrer'
+															className='inline-flex items-center gap-0.5 font-medium text-brand hover:underline'>
+															<span>Spotify</span>
+															<Icon
+																icon='material-symbols:open-in-new-rounded'
+																className='h-3 w-3'
+															/>
+														</a>
+													</>
+												)}
+											</div>
 										</div>
+	
+										{!isEditing && (
+											<div className='flex shrink-0 items-center gap-2'>
+												<button
+													type='button'
+													disabled={isBusy}
+													onClick={() => startEdit(mix)}
+													aria-label={`Edit ${mix.name}`}
+													title='Edit weekly mix'
+													className='flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted transition-colors duration-150 hover:bg-brand/10 hover:text-brand active:scale-95 disabled:opacity-40'>
+													<Icon
+														icon='material-symbols:edit-outline-rounded'
+														className='h-4 w-4'
+													/>
+												</button>
+		
+												<button
+													type='button'
+													role='switch'
+													aria-checked={mix.enabled}
+													aria-label={`${mix.enabled ? 'Disable' : 'Enable'} ${mix.name}`}
+													disabled={isBusy}
+													onClick={() => handleToggle(mix)}
+													className={`relative h-5 w-9 shrink-0 rounded-full transition-colors duration-150 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
+														mix.enabled ? 'bg-brand' : 'bg-ink-faint/40'
+													}`}>
+													<span
+														className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 ease-ease-out-expo ${
+															mix.enabled ? 'translate-x-4' : 'translate-x-0'
+														}`}
+													/>
+												</button>
+		
+												<button
+													type='button'
+													disabled={isBusy}
+													onClick={() => handleDelete(mix)}
+													aria-label={`Delete ${mix.name}`}
+													title='Delete weekly mix'
+													className='flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted transition-colors duration-150 hover:bg-blocked/10 hover:text-blocked active:scale-95 disabled:opacity-40'>
+													<Icon
+														icon='material-symbols:delete-outline-rounded'
+														className='h-4 w-4'
+													/>
+												</button>
+											</div>
+										)}
 									</div>
-
-									<div className='flex shrink-0 items-center gap-2'>
-										<button
-											type='button'
-											role='switch'
-											aria-checked={mix.enabled}
-											aria-label={`${mix.enabled ? 'Disable' : 'Enable'} ${mix.name}`}
-											disabled={isBusy}
-											onClick={() => handleToggle(mix)}
-											className={`relative h-5 w-9 shrink-0 rounded-full transition-colors duration-150 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
-												mix.enabled ? 'bg-brand' : 'bg-ink-faint/40'
-											}`}>
-											<span
-												className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 ease-ease-out-expo ${
-													mix.enabled ? 'translate-x-4' : 'translate-x-0'
-												}`}
-											/>
-										</button>
-
-										<button
-											type='button'
-											disabled={isBusy}
-											onClick={() => handleDelete(mix)}
-											aria-label={`Delete ${mix.name}`}
-											title='Delete weekly mix'
-											className='flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted transition-colors duration-150 hover:bg-blocked/10 hover:text-blocked active:scale-95 disabled:opacity-40'>
-											<Icon
-												icon='material-symbols:delete-outline-rounded'
-												className='h-4 w-4'
-											/>
-										</button>
-									</div>
+									{isEditing && editForm}
 								</div>
 							);
 						})}

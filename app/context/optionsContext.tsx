@@ -60,7 +60,14 @@ interface OptionsContextProps {
 	setYearRange: (range: YearRange) => void;
 	playlistDelivery: PlaylistDeliveryMode;
 	setPlaylistDelivery: (mode: PlaylistDeliveryMode) => void;
+	applyWorkspaceOptions: (options: WorkspaceOptions) => void;
 }
+
+export type WorkspaceOptions = {
+	isNotPopular: boolean;
+	isDifferentSound: boolean;
+	yearRange: YearRange;
+};
 
 const ADVANCED_STORAGE_KEY = 'hearitfresh-advanced-options-v1';
 
@@ -244,6 +251,13 @@ const OptionsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 
 	const resetThemeFilters = () => setThemeFilters({});
 
+	// unlike setIsDifferentSound, never clears the user's saved soundMix
+	const applyWorkspaceOptions = (options: WorkspaceOptions) => {
+		setIsNotPopularArtists(options.isNotPopular);
+		setIsDifferentSoundState(options.isDifferentSound);
+		setYearRange(options.yearRange);
+	};
+
 	return (
 		<OptionsContext.Provider
 			value={{
@@ -269,6 +283,7 @@ const OptionsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 				setYearRange,
 				playlistDelivery,
 				setPlaylistDelivery,
+				applyWorkspaceOptions,
 			}}>
 			{children}
 		</OptionsContext.Provider>

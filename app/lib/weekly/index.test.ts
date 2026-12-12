@@ -4,7 +4,9 @@ import {
 	buildWeeklyMixName,
 	buildWeeklyOptionsKey,
 	countWeeklyActivityMatches,
+	editWeeklyGenerationOptions,
 	pickCohesiveWeeklySeeds,
+	resolveWeeklyGenerationOptions,
 	type WeeklyCandidateTrack,
 } from '.';
 
@@ -121,6 +123,39 @@ describe('applyUserSettingsToWeeklyOptions', () => {
 			isDifferentSound: true,
 			yearRange: { from: 2010 },
 		});
+	});
+});
+
+describe('weekly settings modes & edits', () => {
+	it('follows live Settings by default but keeps the saved snapshot in snapshot mode', () => {
+		const stored = {
+			generationOptions: { isNotPopular: true, isDifferent: false, paceMix: { fast: 70 } },
+		};
+		const live = { paceMix: { fast: 20 } };
+
+		expect(resolveWeeklyGenerationOptions(stored, live).paceMix).toEqual({ fast: 20 });
+		expect(
+			resolveWeeklyGenerationOptions({ ...stored, settingsMode: 'snapshot' }, live).paceMix,
+		).toEqual({ fast: 70 });
+	});
+
+	it('editing Options keeps the snapshot, and a new snapshot drops what it omits', () => {
+		const current = {
+			isNotPopular: false,
+			isDifferent: true,
+			themeFilters: { grief: 'restrict' as const },
+			paceMix: { fast: 70 },
+		};
+
+		expect(
+			editWeeklyGenerationOptions(current, {
+				options: { isNotPopular: true, yearRange: { from: 2010 } },
+			}),
+		).toEqual({ ...current, isNotPopular: true, yearRange: { from: 2010 } });
+
+		expect(
+			editWeeklyGenerationOptions(current, { snapshot: { soundMix: { similar: 40 } } }),
+		).toEqual({ isNotPopular: false, isDifferent: true, soundMix: { similar: 40 } });
 	});
 });
 

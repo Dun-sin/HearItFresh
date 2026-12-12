@@ -3,40 +3,19 @@ import prisma from '@/app/lib/prisma';
 import { inngest } from '@/app/inngest/client';
 import { addUserHistory, findConnection } from '@/app/lib/db';
 import { getSessionUserId } from '@/app/lib/session';
-import { isThemeSlug, type ThemeFilters } from '@/app/lib/themes/slugs';
 import {
 	MAX_ACTIVE_WEEKLY_MIXES,
 	WEEKLY_SOURCE_ID,
 	WEEKLY_SOURCE_NAME,
+	buildWeeklyGenerationOptions,
 	buildWeeklyMixName,
 	buildWeeklyOptionsKey,
+	isWeeklySettingsMode,
 	type StoredWeeklyOptions,
 } from '@/app/lib/weekly';
 import type { GenerationOptions } from '@/app/types';
 
 const MAX_SAVED_WEEKLY_MIXES = 10;
-
-const sanitizeYear = (raw: unknown): number | undefined => {
-	if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
-	const yr = Math.trunc(raw);
-	return yr >= 1900 && yr <= 2100 ? yr : undefined;
-};
-
-const sanitizePct = (raw: unknown): number | undefined => {
-	if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
-	return raw >= 0 && raw <= 100 ? Math.round(raw) : undefined;
-};
-
-const sanitizeThemeFilters = (raw: unknown): ThemeFilters | undefined => {
-	if (!raw || typeof raw !== 'object') return undefined;
-	const clean: ThemeFilters = {};
-	for (const [slug, state] of Object.entries(raw as Record<string, unknown>)) {
-		if (isThemeSlug(slug) && state === 'restrict') {
-			clean[slug] = 'restrict';
-		}
-	}
-	return Object.keys(clean).length > 0 ? clean : undefined;
-};
 
 export async function GET(req: Request) {
 	const userId = getSessionUserId(req);
@@ -82,33 +61,9 @@ export async function POST(req: Request) {
 		);
 	}
 
-	const rawOptions = (body?.options ?? {}) as Partial<GenerationOptions>;
-
-	const themeFilters = sanitizeThemeFilters(rawOptions.themeFilters);
-	const paceFast = sanitizePct(rawOptions.paceMix?.fast);
-	const soundSimilar = sanitizePct(rawOptions.soundMix?.similar);
-	const yearFrom = sanitizeYear(rawOptions.yearRange?.from);
-	const yearTo = sanitizeYear(rawOptions.yearRange?.to);
-	const yearRange =
-		yearFrom !== undefined || yearTo !== undefined
-			? {
-					...(yearFrom !== undefined ? { from: yearFrom } : {}),
-					...(yearTo !== undefined ? { to: yearTo } : {}),
-				}
-			: undefined;
-
-	const generationOptions: GenerationOptions = {
-		isNotPopular: Boolean(rawOptions.isNotPopular),
-		isDifferent: Boolean(rawOptions.isDifferent),
-		...(rawOptions.isDifferentSound ? { isDifferentSound: true } : {}),
-		...(rawOptions.ignoreGenre ? { ignoreGenre: true } : {}),
-		...(themeFilters ? { themeFilters } : {}),
-		...(paceFast !== undefined ? { paceMix: { fast: paceFast } } : {}),
-		...(!rawOptions.isDifferentSound && soundSimilar !== undefined
-			? { soundMix: { similar: soundSimilar } }
-			: {}),
-		...(yearRange ? { yearRange } : {}),
-	};
+	const generationOptions = buildWeeklyGenerationOptions(
+		(body?.options ?? {}) as Partial<GenerationOptions>,
+	);
 
 	const identity = {
 		isNotPopular: generationOptions.isNotPopular,
@@ -156,6 +111,9 @@ export async function POST(req: Request) {
 	const storedOptions: StoredWeeklyOptions = {
 		generationOptions,
 		artist: null,
+		settingsMode: isWeeklySettingsMode(body?.settingsMode)
+			? body.settingsMode
+			: 'follow',
 	};
 
 	const mix = await prisma.weeklyMix.create({

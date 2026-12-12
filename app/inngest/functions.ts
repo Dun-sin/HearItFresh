@@ -36,9 +36,9 @@ import {
 	WEEKLY_MAX_CONSECUTIVE_SKIPS,
 	WEEKLY_SOURCE_ID,
 	WEEKLY_SOURCE_NAME,
-	applyUserSettingsToWeeklyOptions,
 	countWeeklyActivityMatches,
 	pickCohesiveWeeklySeeds,
+	resolveWeeklyGenerationOptions,
 	type StoredWeeklyOptions,
 } from '../lib/weekly';
 
@@ -602,8 +602,8 @@ export const runWeeklyMix = inngest.createFunction(
 		}
 
 		const stored = (mix.options ?? {}) as unknown as StoredWeeklyOptions;
-		const generationOptions = applyUserSettingsToWeeklyOptions(
-			stored.generationOptions ?? { isNotPopular: false, isDifferent: false },
+		const generationOptions = resolveWeeklyGenerationOptions(
+			stored,
 			mix.user.settings,
 		);
 		const artist = stored.artist ?? null;
