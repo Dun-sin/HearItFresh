@@ -105,25 +105,16 @@ export const RunWeeklyMixPrompt = ({
 	onConfirm: () => void;
 }) => (
 	<Modal title='Update this mix now?' onClose={onCancel} className='gap-3'>
-		<p className='px-2 text-t-md text-ink-muted'>
-			{hasPlaylist ? (
-				<>
-					This swaps the songs in{' '}
-					<span className='font-semibold text-ink'>{name}</span> for a fresh set
-					from your latest listening. Save any songs you want to keep first.
-				</>
-			) : (
-				<>
-					This makes <span className='font-semibold text-ink'>{name}</span> in
-					your Spotify library from your latest listening.
-				</>
-			)}
-		</p>
-
-		<dl className='flex flex-col divide-y divide-line/[0.06] rounded-[20px] bg-surface-subtle'>
-			<DetailRow label='Next update'>{nextUpdateLabel}</DetailRow>
-			<DetailRow label='Limit'>You can update each mix by hand once a day</DetailRow>
-		</dl>
+		<div className='flex flex-col gap-1 px-2'>
+			<p className='text-t-md text-ink'>
+				{hasPlaylist
+					? 'You’ll get a fresh set of songs. Save any you want to keep.'
+					: `This makes ${name} in your Spotify library.`}
+			</p>
+			<p className='text-t-sm text-ink-muted'>
+				Next update {nextUpdateLabel} · Once a day
+			</p>
+		</div>
 
 		<div className='flex flex-wrap items-center justify-end gap-2'>
 			<button type='button' onClick={onCancel} className={secondaryButton}>

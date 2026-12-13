@@ -399,22 +399,16 @@ const WeeklySource = () => {
 	const runPromptMix = runPromptId
 		? mixes.find((m) => m.id === runPromptId && m.enabled)
 		: undefined;
-	let runPromptNextUpdate = '';
-	if (runPromptMix) {
-		const after = formatWeeklyRunDate(
-			nextWeeklyRunAt({
-				refreshDay: runPromptMix.refreshDay,
-				timezone: runPromptMix.timezone,
-				lastRunAt: new Date(),
-			}),
-			runPromptMix.timezone,
-		);
-		const before = runPromptMix.nextRunAt
-			? formatWeeklyRunDate(runPromptMix.nextRunAt, runPromptMix.timezone)
-			: null;
-		runPromptNextUpdate =
-			before && before !== after ? `${after}, instead of ${before}` : after;
-	}
+	const runPromptNextUpdate = runPromptMix
+		? formatWeeklyRunDate(
+				nextWeeklyRunAt({
+					refreshDay: runPromptMix.refreshDay,
+					timezone: runPromptMix.timezone,
+					lastRunAt: new Date(),
+				}),
+				runPromptMix.timezone,
+			)
+		: '';
 	const editingMix = editingWeeklyMix
 		? mixes.find((m) => m.id === editingWeeklyMix.id)
 		: undefined;
