@@ -26,7 +26,7 @@ import {
 } from './shared';
 import type { DbMatch } from './dbMatches';
 import type { PlaylistHistory } from './history';
-import { hasPaceMix } from '../pace/mix';
+import { hasPaceMix, isInstrumental } from '../pace/mix';
 import { hasYearRange } from '../releaseYear/range';
 import { hasActiveThemeFilter } from '../themes/filter';
 import { relatedSourceArtists } from '../seedRoles';
@@ -42,6 +42,12 @@ const DEFAULT_MAX_ARTISTS = 80;
 const PACED_MAX_ARTISTS = 160;
 const THEMED_MAX_ARTISTS = 150;
 const MAX_FETCH_ARTISTS = 200;
+
+const MIN_EMBEDDING_POOL = 500;
+const MAX_POOL_TOP_UPS = 2;
+// fewer artists than this can return under 30 albums, which makes getEveryAlbum sleep and retry
+const MIN_TOP_UP_ARTISTS = 20;
+const TOP_UP_HEADROOM = 1.2;
 
 function resolveFetchLimits(
 	options?: GenerationOptions,
@@ -137,62 +143,105 @@ export async function expandWithRelatedArtists({
 			break;
 		throwIfAborted();
 
-		const roundStartedAt = Date.now();
-		const statsBefore = getSpotifyStats();
-
 		try {
-			artistPool ??= await fetchRelatedArtistPool(
+			const pool = (artistPool ??= await fetchRelatedArtistPool(
 				targetArtists,
 				options,
 				signal,
-			);
+			));
 			throwIfAborted();
 
-			const finalList = pickRelatedArtists(
-				artistPool,
-				usedArtistNames,
-				fetchLimits?.maxArtists,
-			);
-			if (finalList.length === 0) break;
+			const newTracks: CandidateTrack[] = [];
+			const poolIds = new Set<string>();
+			const poolTitles = new Set<string>();
+			let artistsFetched = 0;
 
-			usedArtistNames.push(...finalList.map(artistNameOf));
+			const fetchCandidates = async (maxArtists?: number) => {
+				const fetchStartedAt = Date.now();
+				const statsBefore = getSpotifyStats();
+				const finalList = pickRelatedArtists(
+					pool,
+					usedArtistNames,
+					maxArtists,
+				);
+				if (finalList.length === 0) return false;
 
-			const albums = await getEveryAlbum(finalList, signal, {
-				maxAlbumsPerArtist: fetchLimits?.albumsPerArtist,
-				yearRange: options?.yearRange,
-			});
-			throwIfAborted();
+				usedArtistNames.push(...finalList.map(artistNameOf));
+				artistsFetched += finalList.length;
 
-			const aiTracks = (await getAllTracks(
-				albums as string[],
-				2,
-				true,
-				signal,
-			)) as any[];
+				const albums = await getEveryAlbum(finalList, signal, {
+					maxAlbumsPerArtist: fetchLimits?.albumsPerArtist,
+					yearRange: options?.yearRange,
+				});
+				throwIfAborted();
 
-			const stats = getSpotifyStats();
-			console.log(
-				`Round ${attempt + 1}: ${finalList.length} artists, ${albums.length} albums, ${aiTracks?.length ?? 0} tracks in ${((Date.now() - roundStartedAt) / 1000).toFixed(1)}s (Spotify: ${stats.calls - statsBefore.calls} calls, ${stats.rateLimited - statsBefore.rateLimited} rate-limited, ${stats.failed - statsBefore.failed} failed)`,
-			);
+				const aiTracks = ((await getAllTracks(
+					albums as string[],
+					2,
+					true,
+					signal,
+				)) ?? []) as any[];
+				throwIfAborted();
 
-			if (!aiTracks || aiTracks.length === 0) continue;
-
-			const newTracks = aiTracks
-				.filter(
-					(t: any) =>
-						!checkedTrackIds.has(t.id) &&
-						!checkedTrackTitles.has(titleKey(t.name, t.artistName)),
-				)
-				.map(
-					(t: any): CandidateTrack => ({
+				const before = newTracks.length;
+				for (const t of aiTracks) {
+					const key = titleKey(t.name, t.artistName);
+					if (
+						checkedTrackIds.has(t.id) ||
+						checkedTrackTitles.has(key) ||
+						poolIds.has(t.id) ||
+						poolTitles.has(key) ||
+						isInstrumental(t.name)
+					)
+						continue;
+					poolIds.add(t.id);
+					poolTitles.add(key);
+					newTracks.push({
 						spotifyId: t.id,
 						name: t.name,
 						artistName: t.artistName,
 						albumName: t.albumName,
 						releaseYear: t.releaseYear,
-					}),
-				);
+					});
+				}
 
+				const stats = getSpotifyStats();
+				console.log(
+					`Round ${attempt + 1} fetch: ${finalList.length} artists, ${albums.length} albums, ${aiTracks.length} tracks, ${newTracks.length - before} new (pool ${newTracks.length}) in ${((Date.now() - fetchStartedAt) / 1000).toFixed(1)}s (Spotify: ${stats.calls - statsBefore.calls} calls, ${stats.rateLimited - statsBefore.rateLimited} rate-limited, ${stats.failed - statsBefore.failed} failed)`,
+				);
+				return true;
+			};
+
+			if (!(await fetchCandidates(fetchLimits?.maxArtists))) break;
+
+			for (
+				let topUp = 0;
+				topUp < MAX_POOL_TOP_UPS && newTracks.length < MIN_EMBEDDING_POOL;
+				topUp++
+			) {
+				const tracksPerArtist = newTracks.length / Math.max(artistsFetched, 1);
+				const shortfall = MIN_EMBEDDING_POOL - newTracks.length;
+				const wanted =
+					tracksPerArtist > 0
+						? Math.ceil((shortfall / tracksPerArtist) * TOP_UP_HEADROOM)
+						: MAX_FETCH_ARTISTS;
+				try {
+					const fetched = await fetchCandidates(
+						Math.min(Math.max(wanted, MIN_TOP_UP_ARTISTS), MAX_FETCH_ARTISTS),
+					);
+					if (!fetched) break;
+				} catch (e) {
+					if (signal?.aborted) throw e;
+					console.warn(
+						`Round ${attempt + 1} top-up failed, scoring the ${newTracks.length} tracks already fetched: ${formatApiError(e)}`,
+					);
+					break;
+				}
+			}
+
+			if (newTracks.length === 0) continue;
+
+			const scoringStartedAt = Date.now();
 			const pLimitInstance = pLimit(15);
 			const scoredTracks = await scoreTracks(
 				newTracks,
@@ -211,6 +260,9 @@ export async function expandWithRelatedArtists({
 				},
 			);
 			throwIfAborted();
+			console.log(
+				`Round ${attempt + 1} scoring: ${scoredTracks.length}/${newTracks.length} tracks passed in ${((Date.now() - scoringStartedAt) / 1000).toFixed(1)}s`,
+			);
 
 			const acceptedTracks = selectForResolve(
 				scoredTracks,
