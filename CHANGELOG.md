@@ -1,3 +1,10 @@
+# [1.71.0](https://github.com/Dun-sin/HearItFresh/compare/v1.70.0...v1.71.0) (2026-12-12)
+
+
+### Features
+
+* **weekly:** implement manual run functionality for weekly mixes ([c1e0a5a](https://github.com/Dun-sin/HearItFresh/commit/c1e0a5ab2136660df3427363291b447d45ef57f9))
+
 # [1.70.0](https://github.com/Dun-sin/HearItFresh/compare/v1.69.0...v1.70.0) (2026-12-12)
 
 
