@@ -1,3 +1,11 @@
+# [1.72.0](https://github.com/Dun-sin/HearItFresh/compare/v1.71.0...v1.72.0) (2026-12-13)
+
+
+### Features
+
+* **relatedArtists:** add tests for expandWithRelatedArtists and mock dependencies ([c8a7968](https://github.com/Dun-sin/HearItFresh/commit/c8a7968365b6b2644af24db6b60fafc01547b584))
+* **weekly:** simplify run weekly mix prompt and update next run date logic ([f16e736](https://github.com/Dun-sin/HearItFresh/commit/f16e7362704a6d4dca236297dc9e0d306be5ec6a))
+
 # [1.71.0](https://github.com/Dun-sin/HearItFresh/compare/v1.70.0...v1.71.0) (2026-12-12)
 
 
