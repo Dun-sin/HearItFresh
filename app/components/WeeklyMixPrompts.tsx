@@ -25,7 +25,6 @@ export const CreateWeeklyMixPrompt = ({
 	name,
 	optionLabels,
 	settingsSummary,
-	refreshDayName,
 	creating,
 	onCancel,
 	onConfirm,
@@ -33,7 +32,6 @@ export const CreateWeeklyMixPrompt = ({
 	name: string;
 	optionLabels: string[];
 	settingsSummary: string;
-	refreshDayName: string;
 	creating: boolean;
 	onCancel: () => void;
 	onConfirm: () => void;
@@ -54,18 +52,12 @@ export const CreateWeeklyMixPrompt = ({
 						))}
 					</span>
 				) : (
-					'Your usual mix, no extra options'
+					'Default options'
 				)}
 			</DetailRow>
 			<DetailRow label='Settings'>
 				Follows your Settings, so changes you make there apply here too. Right
 				now that&apos;s {settingsSummary}.
-			</DetailRow>
-			<DetailRow label='Updates'>
-				Every {refreshDayName}, around 6am your time
-			</DetailRow>
-			<DetailRow label='First playlist'>
-				Made right away in your Spotify library
 			</DetailRow>
 		</dl>
 

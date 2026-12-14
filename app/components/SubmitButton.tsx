@@ -60,8 +60,6 @@ import type { SourcePlaylist } from '@/app/types';
 import { hasYearRange } from '@/app/lib/releaseYear/range';
 import {
 	browserTimezone,
-	localWeekday,
-	weekdayName,
 } from '@/app/lib/weekly/schedule';
 import {
 	buildWeeklyGenerationOptions,
@@ -133,6 +131,7 @@ const SubmitButton = () => {
 		yearRange,
 		playlistDelivery,
 		setPlaylistDelivery,
+		applyWorkspaceOptions,
 	} = useOptions();
 
 	const {
@@ -1318,6 +1317,11 @@ const SubmitButton = () => {
 					yearRange: hasYearRange(yearRange) ? yearRange : undefined,
 				},
 			});
+			applyWorkspaceOptions({
+				isNotPopular: false,
+				isDifferentSound: false,
+				yearRange: {},
+			});
 			bumpWeeklyRefresh();
 			void refreshHistory();
 			setShowWeeklyPreview(false);
@@ -1455,7 +1459,6 @@ const SubmitButton = () => {
 							}),
 						),
 					)}
-					refreshDayName={weekdayName(localWeekday(Date.now(), browserTimezone()))}
 					creating={savingWeekly}
 					onCancel={() => setShowWeeklyPreview(false)}
 					onConfirm={handleSaveWeeklyMix}

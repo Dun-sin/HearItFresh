@@ -383,8 +383,8 @@ const WeeklySource = () => {
 		return (
 			<div className='flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[20px] bg-surface-subtle p-3'>
 				<p className='px-1 text-t-sm text-ink-muted'>
-					Sign in to create self-updating Weekly mixes that refresh every week
-					in your Spotify library.
+					Sign in to get a playlist of new songs in your Spotify library,
+					updated every week.
 				</p>
 				<button
 					type='button'
@@ -536,7 +536,7 @@ const WeeklySource = () => {
 							))
 						) : (
 							<span className='text-t-sm text-ink-muted'>
-								None, just your top listens
+								Default options
 							</span>
 						)}
 					</div>
@@ -699,65 +699,67 @@ const WeeklySource = () => {
 			{!editingWeeklyMix && (
 				<section
 					aria-labelledby='weekly-create-heading'
-					className='flex flex-col gap-2 rounded-[20px] bg-surface-subtle p-2'>
-					<div className='flex items-center justify-between gap-3 px-2 pt-1'>
-						<h3
-							id='weekly-create-heading'
-							className='text-t-sm font-semibold text-ink-muted'>
-							Create a weekly mix
-						</h3>
-						<span className='text-t-sm font-semibold text-ink-muted tabular-nums'>
-							{activeCount} / {MAX_ACTIVE_WEEKLY_MIXES} active
-						</span>
+					className='flex flex-col gap-3 rounded-[20px] bg-surface-subtle p-3'>
+					<div className='flex flex-col gap-1 px-1'>
+						<div className='flex items-center justify-between gap-3'>
+							<h3
+								id='weekly-create-heading'
+								className='text-t-md font-semibold text-ink'>
+								Create a weekly mix
+							</h3>
+							<span className='text-t-sm font-semibold text-ink-muted tabular-nums'>
+								{activeCount} / {MAX_ACTIVE_WEEKLY_MIXES} active
+							</span>
+						</div>
+						<p className='text-t-sm text-ink-muted'>
+							A Spotify playlist of new songs based on what you’ve been listening
+							to. You get the first one right away, then a new one every{' '}
+							{weekdayName(localWeekday(Date.now(), browserTimezone()))}.
+						</p>
 					</div>
 
-					<div
-						className={`flex items-start gap-2.5 rounded-[12px] p-2.5 ring-1 ring-inset ring-line/[0.06] ${
-							createBlock ? 'bg-surface/60' : 'bg-surface'
-						}`}>
-						<span
-							className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${
-								createBlock ? 'bg-surface text-ink-muted' : 'bg-brand/15 text-brand'
-							}`}>
-							<Icon
-								icon={
-									createBlock
-										? 'material-symbols:event-repeat-rounded'
-										: 'material-symbols:add-rounded'
-								}
-								className='h-4 w-4'
-							/>
-						</span>
-						<div className='min-w-0 flex flex-1 flex-col gap-0.5'>
-							<p
-								className={`text-t-md font-medium truncate ${
-									createBlock ? 'text-ink-muted' : 'text-ink'
-								}`}>
-								{draftName}
-							</p>
-							<p aria-live='polite' className='text-t-sm text-ink-muted'>
-								{createBlock === 'exists'
-									? "You already have this mix. Change your options to create a different one."
-									: createBlock === 'active-cap'
-										? `You have ${MAX_ACTIVE_WEEKLY_MIXES} active mixes. Turn one off below to create another.`
-										: createBlock === 'saved-cap'
-											? `You've saved ${MAX_SAVED_WEEKLY_MIXES} mixes. Delete one below to create another.`
-											: `Refreshes every ${weekdayName(localWeekday(Date.now(), browserTimezone()))} from your top listens. The first one is made as soon as you create it.`}
-							</p>
-							{createBlock === 'exists' && (
-								<button
-									type='button'
-									onClick={openOptionsCard}
-									className='mt-1 inline-flex w-fit items-center gap-1 rounded-[8px] text-t-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60'>
-									Change options
-									<Icon
-										icon='material-symbols:arrow-downward-rounded'
-										className='h-3.5 w-3.5'
-									/>
-								</button>
+					<div className='flex items-center gap-3 rounded-[12px] bg-surface px-3 py-2.5'>
+						<span className='shrink-0 text-t-sm text-ink-muted'>Options</span>
+						<div className='flex min-w-0 flex-1 flex-wrap items-center gap-1'>
+							{draftOptionLabels.length > 0 ? (
+								draftOptionLabels.map((label) => (
+									<span
+										key={label}
+										className='rounded-[8px] bg-brand/15 px-2 py-0.5 text-t-sm font-medium text-brand'>
+										{label}
+									</span>
+								))
+							) : (
+								<span className='text-t-sm font-medium text-ink'>None</span>
 							)}
 						</div>
+						<button
+							type='button'
+							onClick={openOptionsCard}
+							className='inline-flex shrink-0 items-center gap-1 rounded-[8px] text-t-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60'>
+							{draftOptionLabels.length > 0 ? 'Change' : 'Add options'}
+							<Icon
+								icon='material-symbols:arrow-downward-rounded'
+								className='h-3.5 w-3.5'
+							/>
+						</button>
 					</div>
+
+					{createBlock && (
+						<p
+							role='status'
+							className='flex items-start gap-1.5 px-1 text-t-sm font-medium text-blocked'>
+							<Icon
+								icon='material-symbols:info-outline-rounded'
+								className='mt-0.5 h-4 w-4 shrink-0'
+							/>
+							{createBlock === 'exists'
+								? 'You already have a mix with these options. Change them to create another.'
+								: createBlock === 'active-cap'
+									? `You can have ${MAX_ACTIVE_WEEKLY_MIXES} active mixes. Turn one off below to create another.`
+									: `You can save up to ${MAX_SAVED_WEEKLY_MIXES} mixes. Delete one below to create another.`}
+						</p>
+					)}
 				</section>
 			)}
 
