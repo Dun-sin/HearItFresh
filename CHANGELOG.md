@@ -1,3 +1,10 @@
+# [1.73.0](https://github.com/Dun-sin/HearItFresh/compare/v1.72.0...v1.73.0) (2026-12-14)
+
+
+### Features
+
+* **weekly:** update weekly mix prompts and improve user messaging ([e4046dc](https://github.com/Dun-sin/HearItFresh/commit/e4046dcf1aca7ef54d60938a653d2f6ed7a5b1f5))
+
 # [1.72.0](https://github.com/Dun-sin/HearItFresh/compare/v1.71.0...v1.72.0) (2026-12-13)
 
 
