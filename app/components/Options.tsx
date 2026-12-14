@@ -70,8 +70,10 @@ const Options = () => {
 	}, []);
 
 	const isWeeklyMode = seedSource === 'weekly';
-	const editingMix = isWeeklyMode ? editingWeeklyMix : null;
-	const artistModeDisabled = provider === 'youtube' || isWeeklyMode;
+	if (isWeeklyMode) return null;
+
+	const editingMix = null;
+	const artistModeDisabled = provider === 'youtube';
 	const differentSoundDisabled = soundMix !== null;
 	const artistToggleActive =
 		!artistModeDisabled && (Boolean(selectedArtist) || searchOpen);
@@ -117,7 +119,9 @@ const Options = () => {
 						</div>
 					) : (
 						<span className='text-t-sm text-ink-muted truncate'>
-							Artist focus, popularity, and release year
+							{isWeeklyMode
+								? 'Optional: popularity, different sound, and release year'
+								: 'Artist focus, popularity, and release year'}
 						</span>
 					)}
 				</div>

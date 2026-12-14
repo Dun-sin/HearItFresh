@@ -1,6 +1,7 @@
 import type { GenerationOptions } from '@/app/types';
 import type { YearRange } from '../releaseYear/range';
 import { isThemeSlug, type ThemeFilters } from '../themes/slugs';
+import { MAX_SEEDS } from '../seedLimits';
 import { sanitizeUserSettings } from '../userSettings';
 import { cleanMusicMetadata } from '../utils';
 
@@ -8,7 +9,7 @@ export const MAX_ACTIVE_WEEKLY_MIXES = 2;
 export const MAX_SAVED_WEEKLY_MIXES = 10;
 export const WEEKLY_ACTIVITY_MIN_MATCHES = 5;
 export const WEEKLY_MAX_CONSECUTIVE_SKIPS = 10;
-export const WEEKLY_SEED_COUNT = 7;
+export const WEEKLY_SEED_COUNT = MAX_SEEDS;
 export const WEEKLY_MIN_PLAYLIST_AGE_MS = 4 * 24 * 60 * 60 * 1000;
 
 export const WEEKLY_MANUAL_RUN_COOLDOWN_MS = 24 * 60 * 60 * 1000;

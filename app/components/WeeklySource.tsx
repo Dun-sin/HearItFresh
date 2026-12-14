@@ -6,11 +6,14 @@ import { Icon } from '@iconify/react';
 import { toast } from 'react-toastify';
 
 import { useAuth } from '@/app/context/authContext';
+import { useHistory } from '@/app/context/HistoryContext';
 import { useInput } from '@/app/context/inputContext';
 import { useOptions } from '@/app/context/optionsContext';
 import { connectUrl } from '@/app/lib/clientUtils';
 import { hasYearRange } from '@/app/lib/releaseYear/range';
-import { openOptionsCard } from './Options';
+import type { SourcePlaylist } from '@/app/types';
+import { openSettingsModal } from './Header';
+import YearFilter from './YearFilter';
 import {
 	MAX_ACTIVE_WEEKLY_MIXES,
 	MAX_SAVED_WEEKLY_MIXES,
@@ -28,7 +31,11 @@ import {
 	type WeeklyRunProgress,
 	type WeeklySettingsMode,
 } from '@/app/lib/weekly';
-import { RunWeeklyMixPrompt, settingsSummary } from './WeeklyMixPrompts';
+import {
+	CreateWeeklyMixPrompt,
+	RunWeeklyMixPrompt,
+	settingsSummary,
+} from './WeeklyMixPrompts';
 import {
 	browserTimezone,
 	formatWeeklyRunDate,
@@ -84,16 +91,150 @@ const formatUpdatedDate = (value: string) =>
 		year: 'numeric',
 	});
 
+const TogglePill = ({ checked }: { checked: boolean }) => (
+	<span
+		aria-hidden='true'
+		className={`relative h-5 w-9 shrink-0 rounded-full transition-colors duration-150 peer-focus-visible:ring-2 peer-focus-visible:ring-brand/60 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface ${
+			checked ? 'bg-brand' : 'bg-ink-faint/40'
+		}`}>
+		<span
+			className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 ease-ease-out-expo ${
+				checked ? 'translate-x-4' : 'translate-x-0'
+			}`}
+		/>
+	</span>
+);
+
+const WeeklyOptionControls = ({
+	variant,
+	idPrefix,
+}: {
+	variant: 'surface' | 'subtle';
+	idPrefix: string;
+}) => {
+	const {
+		isNotPopularArtists,
+		setIsNotPopularArtists,
+		isDifferentSound,
+		setIsDifferentSound,
+		themeFilters,
+		paceMix,
+		soundMix,
+		ignoreGenre,
+	} = useOptions();
+	const differentSoundDisabled = soundMix !== null;
+	const savedSettingsCount =
+		Object.keys(themeFilters).length +
+		(paceMix ? 1 : 0) +
+		(soundMix ? 1 : 0) +
+		(ignoreGenre ? 1 : 0);
+	const baseBg =
+		variant === 'surface'
+			? 'bg-surface hover:bg-surface-elevated'
+			: 'bg-surface-subtle hover:bg-surface-elevated';
+	const disabledBg =
+		variant === 'surface'
+			? 'cursor-not-allowed opacity-50 bg-surface'
+			: 'cursor-not-allowed opacity-50 bg-surface-subtle';
+
+	return (
+		<div className='flex flex-col gap-2'>
+			<div className='grid grid-cols-1 sm:grid-cols-2 gap-2'>
+				<label
+					htmlFor={`${idPrefix}-nonPopular`}
+					className={`flex items-start justify-between gap-3 rounded-[12px] p-3 cursor-pointer select-none transition-[background-color,box-shadow] duration-150 ease-ease-out-expo ${
+						isNotPopularArtists
+							? 'bg-brand/[0.12] ring-1 ring-inset ring-brand/50'
+							: baseBg
+					}`}>
+					<div className='flex flex-col gap-0.5 min-w-0'>
+						<span className='text-t-md font-medium text-ink leading-tight'>
+							Less popular artists
+						</span>
+						<span className='text-t-sm text-ink-muted leading-snug'>
+							Dig deeper into smaller catalogs
+						</span>
+					</div>
+					<input
+						id={`${idPrefix}-nonPopular`}
+						type='checkbox'
+						checked={isNotPopularArtists}
+						onChange={(e) => setIsNotPopularArtists(e.target.checked)}
+						className='sr-only peer'
+					/>
+					<TogglePill checked={isNotPopularArtists} />
+				</label>
+
+				<label
+					htmlFor={`${idPrefix}-differentSound`}
+					title={
+						differentSoundDisabled
+							? 'Turn off the Sound split in Settings to use this option'
+							: 'Exclude songs that sound like your seeds'
+					}
+					className={`flex items-start justify-between gap-3 rounded-[12px] p-3 select-none transition-[background-color,box-shadow] duration-150 ease-ease-out-expo ${
+						differentSoundDisabled
+							? disabledBg
+							: isDifferentSound
+								? 'cursor-pointer bg-brand/[0.12] ring-1 ring-inset ring-brand/50'
+								: `cursor-pointer ${baseBg}`
+					}`}>
+					<div className='flex flex-col gap-0.5 min-w-0'>
+						<span className='text-t-md font-medium text-ink leading-tight'>
+							Different sound
+						</span>
+						<span className='text-t-sm text-ink-muted leading-snug'>
+							{differentSoundDisabled
+								? 'Turn off Sound split in Settings'
+								: 'Skip tracks with similar audio'}
+						</span>
+					</div>
+					<input
+						id={`${idPrefix}-differentSound`}
+						type='checkbox'
+						checked={isDifferentSound}
+						disabled={differentSoundDisabled}
+						onChange={(e) => setIsDifferentSound(e.target.checked)}
+						className='sr-only peer'
+					/>
+					<TogglePill checked={isDifferentSound} />
+				</label>
+			</div>
+
+			<YearFilter variant={variant} />
+
+			{variant === 'surface' && (
+				<div className='flex flex-wrap items-center justify-between gap-2 rounded-[12px] bg-surface p-2 pl-3'>
+					<span className='text-t-sm text-ink-muted'>
+						Themes, pace, and sound filters live in Settings
+						{savedSettingsCount > 0 ? ` (${savedSettingsCount} active)` : ''}.
+					</span>
+					<button
+						type='button'
+						onClick={() => openSettingsModal('themes')}
+						className='inline-flex h-8 shrink-0 items-center gap-1 rounded-[10px] bg-surface-subtle px-3 text-t-sm font-medium text-ink transition-[color,transform] duration-150 ease-ease-out-expo hover:text-brand active:scale-[0.97]'>
+						<Icon icon='ic:outline-settings' className='h-3.5 w-3.5' />
+						<span>Open settings</span>
+					</button>
+				</div>
+			)}
+		</div>
+	);
+};
+
 const WeeklySource = () => {
 	const { user, exitGuestMode } = useAuth();
+	const { setHistory } = useHistory();
 	const {
 		weeklyRefreshKey,
+		bumpWeeklyRefresh,
 		editingWeeklyMix,
 		setEditingWeeklyMix,
 		setWeeklyCreateBlock,
 	} = useInput();
 	const {
 		isNotPopularArtists,
+		isDifferentTypesOfArtists,
 		isDifferentSound,
 		yearRange,
 		themeFilters,
@@ -164,8 +305,72 @@ const WeeklySource = () => {
 		);
 
 	const [savingEdit, setSavingEdit] = useState(false);
+	const [savingCreate, setSavingCreate] = useState(false);
+	const [showCreatePrompt, setShowCreatePrompt] = useState(false);
 	const [runPromptId, setRunPromptId] = useState<string | null>(null);
 	const [startingRun, setStartingRun] = useState(false);
+
+	const handleCreateMix = async () => {
+		if (!userId || savingCreate) return;
+		setSavingCreate(true);
+		try {
+			await axios.post('/api/weekly', {
+				timezone: browserTimezone(),
+				options: {
+					isNotPopular: isNotPopularArtists,
+					isDifferent: isDifferentTypesOfArtists,
+					isDifferentSound: isDifferentSound || undefined,
+					ignoreGenre: ignoreGenre || undefined,
+					themeFilters,
+					paceMix: paceMix ?? undefined,
+					soundMix: isDifferentSound ? undefined : (soundMix ?? undefined),
+					yearRange: hasYearRange(yearRange) ? yearRange : undefined,
+				},
+			});
+			applyWorkspaceOptions({
+				isNotPopular: false,
+				isDifferentSound: false,
+				yearRange: {},
+			});
+			bumpWeeklyRefresh();
+			void axios
+				.get(`/api/users/${userId}/history`)
+				.then(({ data }) => {
+					const items =
+						data.message?.map(
+							({
+								text,
+								lastUsed,
+								kind,
+								sourcePlaylist,
+								generatedPlaylists,
+							}: {
+								text: string;
+								lastUsed: string;
+								kind?: 'artist' | 'playlist';
+								sourcePlaylist?: SourcePlaylist;
+								generatedPlaylists?: any[];
+							}) => ({
+								text,
+								lastUsed: new Date(lastUsed),
+								kind,
+								sourcePlaylist,
+								generatedPlaylists,
+							}),
+						) ?? [];
+					setHistory(items);
+				})
+				.catch((err) => console.warn('[weekly] Failed to refresh history:', err));
+			setShowCreatePrompt(false);
+			toast.success('Weekly mix created. Making your first playlist now.');
+		} catch (err: any) {
+			toast.error(
+				err?.response?.data?.error || 'Could not create the Weekly mix.',
+			);
+		} finally {
+			setSavingCreate(false);
+		}
+	};
 
 	const startRun = async (id: string) => {
 		if (startingRun) return;
@@ -510,36 +715,10 @@ const WeeklySource = () => {
 		<div className='animate-panel-enter border-t border-line/[0.08]'>
 			<div className='flex flex-col gap-5 px-2.5 py-3'>
 				<section aria-labelledby='weekly-edit-options' className='flex flex-col gap-2'>
-					<div className='flex items-center justify-between gap-3'>
-						<h4 id='weekly-edit-options' className='text-t-sm font-semibold text-ink'>
-							Options
-						</h4>
-						<button
-							type='button'
-							onClick={openOptionsCard}
-							className='inline-flex items-center gap-1 rounded-[8px] text-t-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60'>
-							Change options
-							<Icon
-								icon='material-symbols:arrow-downward-rounded'
-								className='h-3.5 w-3.5'
-							/>
-						</button>
-					</div>
-					<div className='flex flex-wrap items-center gap-1'>
-						{draftOptionLabels.length > 0 ? (
-							draftOptionLabels.map((label) => (
-								<span
-									key={label}
-									className='rounded-[8px] bg-brand/15 px-2 py-0.5 text-t-sm font-medium text-brand'>
-									{label}
-								</span>
-							))
-						) : (
-							<span className='text-t-sm text-ink-muted'>
-								Default options
-							</span>
-						)}
-					</div>
+					<h4 id='weekly-edit-options' className='text-t-sm font-semibold text-ink'>
+						Options
+					</h4>
+					<WeeklyOptionControls variant='subtle' idPrefix={`weekly-edit-${editingWeeklyMix.id}`} />
 					{alreadyExists && (
 						<p role='alert' className='text-t-sm font-medium text-blocked'>
 							Another of your mixes already uses these options. Change them to
@@ -554,7 +733,7 @@ const WeeklySource = () => {
 							Update day
 						</h4>
 						<p className='text-t-sm text-ink-muted'>
-							Your playlist refreshes on this day each week, around 6am your
+							Your playlist updates on this day each week, in the morning your
 							time.
 						</p>
 					</div>
@@ -700,50 +879,25 @@ const WeeklySource = () => {
 				<section
 					aria-labelledby='weekly-create-heading'
 					className='flex flex-col gap-3 rounded-[20px] bg-surface-subtle p-3'>
-					<div className='flex flex-col gap-1 px-1'>
+					<div className='flex flex-col gap-0.5 px-1'>
 						<div className='flex items-center justify-between gap-3'>
 							<h3
 								id='weekly-create-heading'
-								className='text-t-md font-semibold text-ink'>
-								Create a weekly mix
+								className='truncate text-t-md font-semibold text-ink'>
+								{draftName}
 							</h3>
-							<span className='text-t-sm font-semibold text-ink-muted tabular-nums'>
+							<span className='shrink-0 text-t-sm font-semibold text-ink-muted tabular-nums'>
 								{activeCount} / {MAX_ACTIVE_WEEKLY_MIXES} active
 							</span>
 						</div>
 						<p className='text-t-sm text-ink-muted'>
-							A Spotify playlist of new songs based on what you’ve been listening
-							to. You get the first one right away, then a new one every{' '}
-							{weekdayName(localWeekday(Date.now(), browserTimezone()))}.
+							Refreshes every{' '}
+							{weekdayName(localWeekday(Date.now(), browserTimezone()))} from
+							your Spotify listening.
 						</p>
 					</div>
 
-					<div className='flex items-center gap-3 rounded-[12px] bg-surface px-3 py-2.5'>
-						<span className='shrink-0 text-t-sm text-ink-muted'>Options</span>
-						<div className='flex min-w-0 flex-1 flex-wrap items-center gap-1'>
-							{draftOptionLabels.length > 0 ? (
-								draftOptionLabels.map((label) => (
-									<span
-										key={label}
-										className='rounded-[8px] bg-brand/15 px-2 py-0.5 text-t-sm font-medium text-brand'>
-										{label}
-									</span>
-								))
-							) : (
-								<span className='text-t-sm font-medium text-ink'>None</span>
-							)}
-						</div>
-						<button
-							type='button'
-							onClick={openOptionsCard}
-							className='inline-flex shrink-0 items-center gap-1 rounded-[8px] text-t-sm font-semibold text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60'>
-							{draftOptionLabels.length > 0 ? 'Change' : 'Add options'}
-							<Icon
-								icon='material-symbols:arrow-downward-rounded'
-								className='h-3.5 w-3.5'
-							/>
-						</button>
-					</div>
+					<WeeklyOptionControls variant='surface' idPrefix='weekly-create' />
 
 					{createBlock && (
 						<p
@@ -754,12 +908,24 @@ const WeeklySource = () => {
 								className='mt-0.5 h-4 w-4 shrink-0'
 							/>
 							{createBlock === 'exists'
-								? 'You already have a mix with these options. Change them to create another.'
+								? 'You already have a mix with these options.'
 								: createBlock === 'active-cap'
 									? `You can have ${MAX_ACTIVE_WEEKLY_MIXES} active mixes. Turn one off below to create another.`
 									: `You can save up to ${MAX_SAVED_WEEKLY_MIXES} mixes. Delete one below to create another.`}
 						</p>
 					)}
+
+					<button
+						type='button'
+						disabled={savingCreate || createBlock !== null}
+						onClick={() => setShowCreatePrompt(true)}
+						className={`h-11 w-full rounded-[12px] px-4 text-t-md font-semibold transition-[background-color,transform,opacity] duration-150 ease-ease-out-expo focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-subtle ${
+							savingCreate || createBlock !== null
+								? 'bg-surface text-ink-faint cursor-not-allowed'
+								: 'bg-brand text-white shadow-sm hover:bg-brand-hover active:scale-[0.985]'
+						}`}>
+						{savingCreate ? 'Creating weekly mix…' : 'Create weekly mix'}
+					</button>
 				</section>
 			)}
 
@@ -967,6 +1133,17 @@ const WeeklySource = () => {
 						})}
 					</div>
 				</div>
+			)}
+
+			{showCreatePrompt && (
+				<CreateWeeklyMixPrompt
+					name={draftName}
+					optionLabels={draftOptionLabels}
+					settingsSummary={currentSummary}
+					creating={savingCreate}
+					onCancel={() => setShowCreatePrompt(false)}
+					onConfirm={handleCreateMix}
+				/>
 			)}
 
 			{runPromptMix && (

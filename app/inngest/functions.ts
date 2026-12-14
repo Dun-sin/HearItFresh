@@ -481,7 +481,7 @@ export const cleanupStalePlaylists = inngest.createFunction(
 
 export const scheduleWeeklyMixes = inngest.createFunction(
 	{ id: 'schedule-weekly-mixes' },
-	[{ cron: '0 * * * *' }, { event: 'weekly/schedule' }],
+	[{ cron: '0 */3 * * *' }, { event: 'weekly/schedule' }],
 	async ({ step }) => {
 		const mixes = await step.run('claim-due-weekly-mixes', async () => {
 			const now = Date.now();
@@ -510,7 +510,7 @@ export const scheduleWeeklyMixes = inngest.createFunction(
 						lastRunAt: due ? new Date(now) : mix.lastRunAt,
 						now,
 					});
-					// advance before running so a failing run isn't re-claimed hourly; old-value match blocks double claims
+					// advance before running so a failing run isn't re-claimed every tick; old-value match blocks double claims
 					try {
 						const { count } = await prisma.weeklyMix.updateMany({
 							where: { id: mix.id, nextRunAt: mix.nextRunAt },
@@ -687,6 +687,16 @@ export const runWeeklyMix = inngest.createFunction(
 			);
 		});
 
+		if (!result.tracks?.length && result.unmet === 'different_sound') {
+			await step.run('record-weekly-different-sound-unmet', () =>
+				prisma.weeklyMix.update({
+					where: { id: mix.id },
+					data: { lastSkippedAt: new Date() },
+				}),
+			);
+			return { status: 'skipped', reason: 'not_enough_different_sound' };
+		}
+
 		if (!result.tracks?.length) {
 			throw new Error(result.error || 'Failed to generate weekly tracks');
 		}
@@ -773,6 +783,12 @@ export const runWeeklyMix = inngest.createFunction(
 			await addGeneratedSongsForUser(mix.userId, trackIds, 'spotify');
 
 			const now = new Date();
+			// re-read: the user may have changed the day or timezone while this run was generating
+			const schedule =
+				(await prisma.weeklyMix.findUnique({
+					where: { id: mix.id },
+					select: { refreshDay: true, timezone: true },
+				})) ?? mix;
 			await prisma.weeklyMix.update({
 				where: { id: mix.id },
 				data: {
@@ -782,8 +798,8 @@ export const runWeeklyMix = inngest.createFunction(
 					lastSeedIds: pickedSeeds.map((s) => s.id),
 					lastRunAt: now,
 					nextRunAt: nextWeeklyRunAt({
-						refreshDay: mix.refreshDay,
-						timezone: mix.timezone,
+						refreshDay: schedule.refreshDay,
+						timezone: schedule.timezone,
 						lastRunAt: now,
 						now: now.getTime(),
 					}),

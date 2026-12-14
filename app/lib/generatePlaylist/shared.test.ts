@@ -104,6 +104,20 @@ describe('finalizeTracks', () => {
 		expect(result.error).toContain('Only 2 matching songs fit the fast/slow mix');
 	});
 
+	it('refuses a different-sound playlist instead of padding it with similar-sounding songs', async () => {
+		const refs = [
+			...Array.from({ length: 3 }, (_, i) => ref(`diff${i}`, 0.9, { audioScore: 0.3 })),
+			...Array.from({ length: 200 }, (_, i) => ref(`same${i}`, 0.9, { audioScore: 0.8 })),
+		];
+		const result = await finalizeTracks(refs, {
+			quotaExhausted: false,
+			isDifferentSound: true,
+		});
+		expect(result.tracks).toEqual([]);
+		expect(result.unmet).toBe('different_sound');
+		expect(result.error).toContain('Only 3 songs sounded different enough');
+	});
+
 	it('explains an empty result caused by the release-year filter', async () => {
 		const result = await finalizeTracks([], {
 			quotaExhausted: false,

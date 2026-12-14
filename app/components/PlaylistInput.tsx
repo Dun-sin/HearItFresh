@@ -226,8 +226,10 @@ const PlaylistInput = () => {
 				<div className='flex flex-col w-full gap-3'>
 					<div className='flex flex-wrap items-center justify-between gap-2 px-2 pt-1'>
 						<h2 className='flex items-center gap-2 text-t-md font-semibold text-ink'>
-							<span>Choose your seed songs</span>
-							{optionalTag}
+							<span>
+								{source === 'weekly' ? 'Weekly mixes' : 'Choose your seed songs'}
+							</span>
+							{source !== 'weekly' && optionalTag}
 						</h2>
 					</div>
 					<SeedSourceTabs source={source} onChange={setSeedSource} />

@@ -4,7 +4,7 @@
 	"private": true,
 	"scripts": {
 		"dev": "next dev",
-		"build": "prisma migrate deploy && prisma generate && next build",
+		"build": "prisma migrate deploy && prisma generate --no-engine && next build",
 		"start": "next start",
 		"lint": "next lint",
 		"test": "vitest run",

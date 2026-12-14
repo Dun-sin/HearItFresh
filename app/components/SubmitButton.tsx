@@ -1418,7 +1418,7 @@ const SubmitButton = () => {
 					artistName={selectedArtist.name}
 				/>
 			)}
-			{!(isWeeklyTab && editingWeeklyMix) && (
+			{(!isWeeklyTab || loading || failed) && (
 				<SubmitButtionContainer
 					handleSubmit={handleSubmit}
 					onCancel={handleCancel}

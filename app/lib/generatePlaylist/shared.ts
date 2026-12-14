@@ -75,7 +75,11 @@ export const PLAYLIST_SIZE = 100;
 export const RESOLVE_HEADROOM = 20;
 
 const MIN_PACE_MIX_TRACKS = 10;
+export const MIN_DIFFERENT_SOUND_TRACKS = 30;
 const MAX_TRACKS_PER_ARTIST_WITH_PACE = 2;
+
+const differentSoundUnmetError = (found: number) =>
+	`Only ${found} songs sounded different enough from your seeds, and at least ${MIN_DIFFERENT_SOUND_TRACKS} are needed. Try other seed songs or turn Different sound off.`;
 
 const YEAR_RANGE_UNMET_ERROR =
 	'None of the matching songs were released in the years you picked. Try a wider range.';
@@ -94,6 +98,7 @@ export type SeedInput = {
 export type GenerationResult = {
 	tracks: ProviderTrackRef[];
 	error?: string;
+	unmet?: 'different_sound';
 	summary?: ArtistMatchSummary;
 };
 
@@ -733,6 +738,14 @@ export async function finalizeTracks(
 
 	if (quotaExhausted && finalTracks.length <= DB_SIMILAR_SONGS_LIMIT) {
 		return { tracks: [], error: YOUTUBE_QUOTA_EXHAUSTED_ERROR };
+	}
+
+	if (isDifferentSound && finalTracks.length < MIN_DIFFERENT_SOUND_TRACKS) {
+		return {
+			tracks: [],
+			error: differentSoundUnmetError(finalTracks.length),
+			unmet: 'different_sound',
+		};
 	}
 
 	if (hasPaceMix(paceMix) && finalTracks.length < MIN_PACE_MIX_TRACKS) {

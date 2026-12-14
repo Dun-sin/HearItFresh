@@ -301,9 +301,8 @@ export function filterDifferentSound<
 	const differentOnly = scored.filter(
 		(t) => (t.audioScore as number) < DIFFERENT_SOUND_MAX_SIMILARITY,
 	);
-	const pool = differentOnly.length > 0 ? differentOnly : scored;
 
-	return [...pool]
+	return differentOnly
 		.sort(
 			(a, b) =>
 				blendLyricAndAudioRank(lyricRank(b), 1 - (b.audioScore as number)) -
