@@ -18,7 +18,7 @@ interface SeedSongsContextProps {
 	setExtractedSongs: (songs: playlistSongDetails[]) => void;
 	selectedSeedIds: Set<string>;
 	seedRoles: Map<string, SeedRole>;
-	clickSeed: (id: string) => void;
+	clickSeed: (id: string, artistMode?: boolean) => void;
 	removeSeed: (id: string) => void;
 	selectSeeds: (ids: string[], roles?: Record<string, SeedRole>) => void;
 	clearSelection: () => void;
@@ -41,9 +41,10 @@ const SeedSongsProvider: React.FC<{ children: ReactNode }> = ({
 	const selectedSeedIds = useMemo(() => new Set(seedRoles.keys()), [seedRoles]);
 
 	const clickSeed = useCallback(
-		(id: string) => {
-			const artistCount =
-				extractedSongs.find((s) => s.id === id)?.artist.length ?? 1;
+		(id: string, artistMode = false) => {
+			const artistCount = artistMode
+				? 1
+				: (extractedSongs.find((s) => s.id === id)?.artist.length ?? 1);
 
 			setSeedRoles((prev) => {
 				const role = prev.get(id);
@@ -52,7 +53,7 @@ const SeedSongsProvider: React.FC<{ children: ReactNode }> = ({
 				let nextRole: SeedRole = role
 					? nextSeedRole(role, artistCount)
 					: 'expand';
-				if (nextRole === 'skipAll') {
+				if (nextRole === 'skipAll' && !artistMode) {
 					let lyricsOnlyCount = 0;
 					prev.forEach((r) => {
 						if (r === 'skipAll') lyricsOnlyCount++;

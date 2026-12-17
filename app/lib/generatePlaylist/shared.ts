@@ -32,6 +32,7 @@ import {
 	paceOf,
 	paceTargets,
 	pickPaceMix,
+	type AudioFeatures,
 	type Pace,
 	type PaceMix,
 	type Paced,
@@ -246,6 +247,7 @@ export async function prepareSeedEmbeddings(
 	signal?: AbortSignal,
 	themeFilters?: ThemeFilters,
 	audioBudget: AudioBudget = createAudioBudget(),
+	{ allowSoundOnly = false }: { allowSoundOnly?: boolean } = {},
 ): Promise<
 	| { seedEmbeddings: number[][]; seedAudioEmbeddings: AudioEmbeddingPair[] }
 	| { error: string }
@@ -288,7 +290,11 @@ export async function prepareSeedEmbeddings(
 		provider,
 	);
 
-	if (!seeds || seeds.length < MIN_SEEDS || seedEmbeddings.length === 0) {
+	if (
+		!seeds ||
+		seeds.length < MIN_SEEDS ||
+		(seedEmbeddings.length === 0 && !allowSoundOnly)
+	) {
 		return {
 			error:
 				'At least 5 seed songs with valid lyrics embeddings are required to generate a playlist.',
@@ -319,6 +325,13 @@ export async function prepareSeedEmbeddings(
 		(pair): pair is AudioEmbeddingPair => Boolean(pair && (pair.mert || pair.clap)),
 	);
 
+	if (seedEmbeddings.length === 0 && seedAudioEmbeddings.length === 0) {
+		return {
+			error:
+				"We couldn't read the lyrics or sound of your seed songs. Try different seeds.",
+		};
+	}
+
 	return { seedEmbeddings, seedAudioEmbeddings };
 }
 
@@ -331,6 +344,7 @@ export type ScoringFilters = {
 	audioBudget?: AudioBudget;
 	ignoreGenre?: boolean;
 	enforceAudioCutoff?: boolean;
+	syncFeatures?: boolean;
 };
 
 /** Drops songs whose earliest known release falls outside the range. */
@@ -359,6 +373,7 @@ export async function scoreTracks(
 		audioBudget = createAudioBudget(),
 		ignoreGenre = false,
 		enforceAudioCutoff = true,
+		syncFeatures = true,
 	}: ScoringFilters = {},
 ): Promise<ScoredCandidate[]> {
 	const filtering = hasActiveThemeFilter(themeFilters);
@@ -450,11 +465,13 @@ export async function scoreTracks(
 	);
 
 	const [features, audioEmbeddings] = await Promise.all([
-		syncAudioFeatures(
-			kept.map(({ song }) => song),
-			paceBudget,
-			signal,
-		),
+		syncFeatures
+			? syncAudioFeatures(
+					kept.map(({ song }) => song),
+					paceBudget,
+					signal,
+				)
+			: Promise.resolve(new Map<string, AudioFeatures | null>()),
 		seedAudioEmbeddings.length > 0
 			? syncAudioEmbeddings(
 					kept.map(({ song }) => song as AudioEmbeddableRow),

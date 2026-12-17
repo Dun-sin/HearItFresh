@@ -643,7 +643,7 @@ const SubmitButton = () => {
 		try {
 			const selectedSongsData = selectedUniqueSongs.map((s) => ({
 				...s,
-				role: selectedArtist ? undefined : seedRoles.get(s.id),
+				role: seedRoles.get(s.id),
 			}));
 
 			if (process.env.NODE_ENV === 'production') {

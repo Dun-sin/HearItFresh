@@ -63,8 +63,9 @@ export const CreateWeeklyMixPrompt = ({
 		</dl>
 
 		<p className='px-2 text-t-sm text-ink-muted'>
-			New songs once you&apos;ve played {Math.round(WEEKLY_ACTIVITY_MIN_SHARE * 100)}%
-			of it. Pauses after {WEEKLY_MAX_CONSECUTIVE_SKIPS} weeks unplayed.
+			It updates once you&apos;ve played{' '}
+			{Math.round(WEEKLY_ACTIVITY_MIN_SHARE * 100)}% of its songs, and pauses if
+			you don&apos;t play it for {WEEKLY_MAX_CONSECUTIVE_SKIPS} weeks.
 		</p>
 
 		<div className='flex flex-wrap items-center justify-end gap-2'>

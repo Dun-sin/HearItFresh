@@ -9,6 +9,7 @@ import useSeedSource from '@/app/hooks/useSeedSource';
 import ArtistSearchInput from './ArtistSearchInput';
 import YearFilter from './YearFilter';
 import { openSettingsModal } from './Header';
+import { hasActiveThemeFilter } from '@/app/lib/themes/filter';
 
 const OPEN_OPTIONS_EVENT = 'hearitfresh:open-options';
 
@@ -77,10 +78,14 @@ const Options = () => {
 	const differentSoundDisabled = soundMix !== null;
 	const artistToggleActive =
 		!artistModeDisabled && (Boolean(selectedArtist) || searchOpen);
+	const artistFocused = !artistModeDisabled && Boolean(selectedArtist);
+	const seedsOptional = artistFocused && hasActiveThemeFilter(themeFilters);
+	const popularityOff = artistFocused;
+	const differentSoundOff = artistFocused || differentSoundDisabled;
 
 	const activeOptionLabels = [
-		isNotPopularArtists ? 'Less popular' : null,
-		isDifferentSound ? 'Different sound' : null,
+		isNotPopularArtists && !popularityOff ? 'Less popular' : null,
+		isDifferentSound && !differentSoundOff ? 'Different sound' : null,
 		!artistModeDisabled && selectedArtist ? selectedArtist.name : null,
 		yearRange.from != null || yearRange.to != null
 			? `${yearRange.from ?? '…'}–${yearRange.to ?? '…'}`
@@ -90,8 +95,8 @@ const Options = () => {
 	const savedSettingsCount =
 		Object.keys(themeFilters).length +
 		(paceMix ? 1 : 0) +
-		(soundMix ? 1 : 0) +
-		(ignoreGenre ? 1 : 0);
+		(!artistFocused && soundMix ? 1 : 0) +
+		(!artistFocused && ignoreGenre ? 1 : 0);
 
 	return (
 		/* Collapsible Options card: outer 32px, padding 12px -> direct children 20px */
@@ -154,17 +159,21 @@ const Options = () => {
 					<div className='grid grid-cols-1 sm:grid-cols-3 gap-2'>
 						<label
 							htmlFor='nonPopular'
-							className={`flex items-start justify-between gap-3 rounded-[20px] p-3 cursor-pointer select-none transition-[background-color,box-shadow] duration-150 ease-ease-out-expo ${
-								isNotPopularArtists
-									? 'bg-brand/[0.12] ring-1 ring-inset ring-brand/50'
-									: 'bg-surface-subtle hover:bg-surface-elevated'
+							className={`flex items-start justify-between gap-3 rounded-[20px] p-3 select-none transition-[background-color,box-shadow,opacity] duration-150 ease-ease-out-expo ${
+								popularityOff
+									? 'cursor-not-allowed opacity-50 bg-surface-subtle'
+									: isNotPopularArtists
+										? 'cursor-pointer bg-brand/[0.12] ring-1 ring-inset ring-brand/50'
+										: 'cursor-pointer bg-surface-subtle hover:bg-surface-elevated'
 							}`}>
 							<div className='flex flex-col gap-1 min-w-0'>
 								<span className='text-t-md font-medium text-ink leading-tight'>
 									Less popular artists
 								</span>
 								<span className='text-t-sm text-ink-muted leading-snug'>
-									Dig deeper into smaller catalogs
+									{popularityOff
+										? 'Not used with an artist'
+										: 'Dig deeper into smaller catalogs'}
 								</span>
 							</div>
 
@@ -172,22 +181,25 @@ const Options = () => {
 								id='nonPopular'
 								type='checkbox'
 								name='nonPopular'
-								checked={isNotPopularArtists}
+								checked={isNotPopularArtists && !popularityOff}
+								disabled={popularityOff}
 								onChange={(e) => setIsNotPopularArtists(e.target.checked)}
 								className='sr-only peer'
 							/>
-							<TogglePill checked={isNotPopularArtists} />
+							<TogglePill checked={isNotPopularArtists && !popularityOff} />
 						</label>
 
 						<label
 							htmlFor='differentSound'
 							title={
-								differentSoundDisabled
-									? 'Turn off the Sound split in Settings to use this option'
-									: 'Exclude songs that sound like your seeds'
+								artistFocused
+									? undefined
+									: differentSoundDisabled
+										? 'Turn off the Sound split in Settings to use this option'
+										: 'Exclude songs that sound like your seeds'
 							}
-							className={`flex items-start justify-between gap-3 rounded-[20px] p-3 select-none transition-[background-color,box-shadow] duration-150 ease-ease-out-expo ${
-								differentSoundDisabled
+							className={`flex items-start justify-between gap-3 rounded-[20px] p-3 select-none transition-[background-color,box-shadow,opacity] duration-150 ease-ease-out-expo ${
+								differentSoundOff
 									? 'cursor-not-allowed opacity-50 bg-surface-subtle'
 									: isDifferentSound
 										? 'cursor-pointer bg-brand/[0.12] ring-1 ring-inset ring-brand/50'
@@ -198,9 +210,11 @@ const Options = () => {
 									Different sound
 								</span>
 								<span className='text-t-sm text-ink-muted leading-snug'>
-									{differentSoundDisabled
-										? 'Turn off Sound split in Settings'
-										: 'Skip tracks with similar audio'}
+									{artistFocused
+										? 'Not used with an artist'
+										: differentSoundDisabled
+											? 'Turn off Sound split in Settings'
+											: 'Skip tracks with similar audio'}
 								</span>
 							</div>
 
@@ -208,12 +222,12 @@ const Options = () => {
 								id='differentSound'
 								type='checkbox'
 								name='differentSound'
-								checked={isDifferentSound}
-								disabled={differentSoundDisabled}
+								checked={isDifferentSound && !artistFocused}
+								disabled={differentSoundOff}
 								onChange={(e) => setIsDifferentSound(e.target.checked)}
 								className='sr-only peer'
 							/>
-							<TogglePill checked={isDifferentSound} />
+							<TogglePill checked={isDifferentSound && !artistFocused} />
 						</label>
 
 						<label
@@ -229,15 +243,47 @@ const Options = () => {
 								<span className='text-t-md font-medium text-ink leading-tight'>
 									Specific artist
 								</span>
-								<span className='text-t-sm text-ink-muted leading-snug truncate'>
-									{isWeeklyMode
-										? 'Not available for Weekly'
-										: artistModeDisabled
-											? 'Spotify playlists only'
-											: selectedArtist
-												? selectedArtist.name
+								{selectedArtist && !artistModeDisabled ? (
+									<span className='flex min-w-0 items-center gap-2'>
+										{selectedArtist.image ? (
+											<img
+												src={selectedArtist.image}
+												alt=''
+												className='h-6 w-6 shrink-0 rounded-full object-cover bg-surface'
+											/>
+										) : (
+											<span className='flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand/20 text-[11px] font-semibold text-brand'>
+												{selectedArtist.name.charAt(0).toUpperCase()}
+											</span>
+										)}
+										<span className='truncate text-t-sm font-medium text-ink'>
+											{selectedArtist.name}
+										</span>
+										<button
+											type='button'
+											aria-label={`Remove ${selectedArtist.name}`}
+											title='Remove artist'
+											onClick={(e) => {
+												e.preventDefault();
+												setSelectedArtist(null);
+												setSearchOpen(true);
+											}}
+											className='flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink-muted transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-surface hover:text-ink active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60'>
+											<Icon
+												icon='material-symbols:close-rounded'
+												className='h-3.5 w-3.5'
+											/>
+										</button>
+									</span>
+								) : (
+									<span className='text-t-sm text-ink-muted leading-snug truncate'>
+										{isWeeklyMode
+											? 'Not available for Weekly'
+											: artistModeDisabled
+												? 'Spotify playlists only'
 												: 'Pull tracks from one artist'}
-								</span>
+									</span>
+								)}
 							</div>
 
 							<input
@@ -260,45 +306,43 @@ const Options = () => {
 						</label>
 					</div>
 
-					{selectedArtist && !artistModeDisabled && (
-						/* Concentric banner: outer 20px (32 - 12), padding 8px -> avatar & close button 12px */
-						<div className='animate-panel-enter flex items-center justify-between gap-3 rounded-[20px] bg-brand/[0.12] p-2 ring-1 ring-inset ring-brand/40'>
-							<div className='flex items-center gap-3 min-w-0'>
-								{selectedArtist.image ? (
-									<img
-										src={selectedArtist.image}
-										alt={selectedArtist.name}
-										className='h-10 w-10 rounded-[12px] object-cover shrink-0 bg-surface'
-									/>
+					{artistFocused && selectedArtist && (
+						<p
+							key={seedsOptional ? 'optional' : 'required'}
+							role='status'
+							className={`animate-panel-enter flex items-start gap-2 rounded-[20px] px-4 py-3 text-t-sm text-ink ${
+								seedsOptional ? 'bg-brand/[0.1]' : 'bg-surface-subtle'
+							}`}>
+							<Icon
+								icon={
+									seedsOptional
+										? 'material-symbols:check-circle-outline-rounded'
+										: 'material-symbols:info-outline-rounded'
+								}
+								className={`mt-0.5 h-4 w-4 shrink-0 ${
+									seedsOptional ? 'text-brand' : 'text-ink-muted'
+								}`}
+							/>
+							<span>
+								{seedsOptional ? (
+									<>
+										Seed songs are optional now. Your theme filters are enough
+										for a {selectedArtist.name} playlist.
+									</>
 								) : (
-									<span className='h-10 w-10 rounded-[12px] bg-brand/20 text-brand shrink-0 flex items-center justify-center text-t-sm font-semibold'>
-										{selectedArtist.name.charAt(0).toUpperCase()}
-									</span>
+									<>
+										Pick 5–10 seed songs above, or{' '}
+										<button
+											type='button'
+											onClick={() => openSettingsModal('themes')}
+											className='font-medium text-brand underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline'>
+											switch off a theme
+										</button>{' '}
+										to skip them.
+									</>
 								)}
-								<div className='flex flex-col min-w-0'>
-									<span className='text-t-sm text-brand leading-tight'>
-										Artist focus
-									</span>
-									<span className='text-t-md font-semibold text-ink truncate leading-tight'>
-										{selectedArtist.name}
-									</span>
-								</div>
-							</div>
-
-							<button
-								type='button'
-								aria-label='Remove selected artist'
-								onClick={() => {
-									setSelectedArtist(null);
-									setSearchOpen(false);
-								}}
-								className='flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-surface text-ink-muted transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-blocked hover:text-white active:scale-90'>
-								<Icon
-									icon='material-symbols:close-rounded'
-									className='h-4 w-4'
-								/>
-							</button>
-						</div>
+							</span>
+						</p>
 					)}
 
 					{searchOpen && !selectedArtist && !artistModeDisabled && (
@@ -311,8 +355,9 @@ const Options = () => {
 
 					<div className='flex flex-wrap items-center justify-between gap-2 rounded-[20px] bg-surface-subtle p-2 pl-4'>
 						<span className='text-t-sm text-ink-muted'>
-							Themes, pace, and sound filters persist across sessions in
-							Settings
+							{artistFocused
+								? 'Themes and pace from Settings still apply'
+								: 'Themes, pace, and sound filters persist across sessions in Settings'}
 							{savedSettingsCount > 0 ? ` (${savedSettingsCount} active)` : ''}.
 						</span>
 						<button

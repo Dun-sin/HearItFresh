@@ -21,7 +21,7 @@ import {
 import { MIN_ARTIST_SEEDS, MIN_SEEDS } from '@/app/lib/seedLimits';
 import useSeedSource from '@/app/hooks/useSeedSource';
 import { LibraryPlaylists, ListeningSource, SeedSourceTabs } from './SeedSources';
-import WeeklySource from './WeeklySource';
+import WeeklySource from './WeeklySource';import { hasActiveThemeFilter } from '@/app/lib/themes/filter';
 
 const UNSELECTED_CLASS =
 	'bg-surface hover:bg-surface-elevated ring-1 ring-inset ring-line/[0.06]';
@@ -69,13 +69,29 @@ const SEED_ROLE_UI: Record<
 	},
 };
 
+const ARTIST_SEED_ROLES: readonly SeedRole[] = ['expand', 'skipAll', 'soundOnly'];
+
+const ARTIST_SEED_ROLE_TEXT: Partial<
+	Record<SeedRole, { label: string; description: string }>
+> = {
+	expand: {
+		label: 'Lyrics + sound',
+		description: 'Uses both its lyrics and its sound.',
+	},
+	skipAll: {
+		label: 'Lyrics only',
+		description: "Only its lyrics are used. Its sound isn't.",
+	},
+};
+
 const PlaylistInput = () => {
 	const { loading } = useLoading();
 	const { user, isAuthHydrated, isProviderConnected } = useAuth();
 	const { errorMessages } = useGeneralState();
 	const { spotifyPlaylist, playlistLink, setPlaylistLink } = useInput();
-	const { selectedArtist } = useOptions();
+	const { selectedArtist, themeFilters } = useOptions();
 	const isArtistMode = Boolean(selectedArtist);
+	const seedsOptional = isArtistMode && hasActiveThemeFilter(themeFilters);
 	const { spotifyConnected, source, setSeedSource } = useSeedSource();
 	const youtubeConnected = isProviderConnected('youtube');
 
@@ -101,6 +117,12 @@ const PlaylistInput = () => {
 		selectedSeedIds.size >= MIN_SEEDS &&
 		artistSeedCount < MIN_ARTIST_SEEDS;
 
+	const visibleRoles: readonly SeedRole[] = isArtistMode
+		? ARTIST_SEED_ROLES
+		: SEED_ROLES;
+	const roleText = (role: SeedRole) =>
+		(isArtistMode ? ARTIST_SEED_ROLE_TEXT[role] : undefined) ?? SEED_ROLE_UI[role];
+
 	const seedCountReady =
 		selectedSeedIds.size >= MIN_SEEDS && selectedSeedIds.size <= 10;
 
@@ -110,8 +132,8 @@ const PlaylistInput = () => {
 		}
 	}, [loading, spotifyPlaylist, source]);
 
-	const optionalTag = isArtistMode && (
-		<span className='rounded-[8px] bg-surface-subtle px-2 py-0.5 text-t-sm font-normal text-ink-muted'>
+	const optionalTag = seedsOptional && (
+		<span className='rounded-[8px] bg-brand/10 px-2 py-0.5 text-t-sm font-medium text-brand'>
 			Optional
 		</span>
 	);
@@ -231,8 +253,7 @@ const PlaylistInput = () => {
 							</span>
 							{source !== 'weekly' && optionalTag}
 						</h2>
-					</div>
-					<SeedSourceTabs source={source} onChange={setSeedSource} />
+					</div>					<SeedSourceTabs source={source} onChange={setSeedSource} />
 					{source === 'listening' && <ListeningSource />}
 					{source === 'weekly' && <WeeklySource />}
 					{source === 'library' && <LibraryPlaylists />}
@@ -252,7 +273,7 @@ const PlaylistInput = () => {
 							<h3 className='text-t-md font-semibold text-ink'>
 								Select seed songs{' '}
 								<span className='font-normal text-ink-muted'>
-									(5–10{isArtistMode ? ', optional' : ''})
+									(5–10{seedsOptional ? ', optional' : ''})
 								</span>
 							</h3>
 							<p className='text-t-sm text-ink-muted'>
@@ -305,35 +326,31 @@ const PlaylistInput = () => {
 					)}
 
 					<div className='flex flex-wrap items-center justify-between gap-2 px-2'>
-						{!isArtistMode ? (
-							<div className='flex flex-wrap items-center gap-3 text-t-sm text-ink-muted'>
-								<span className='text-ink-faint'>Tap again to cycle:</span>
-								{SEED_ROLES.map((role) => (
-									<span key={role} className='inline-flex items-center gap-1'>
-										<span
-											className={`h-2 w-2 rounded-full ${SEED_ROLE_UI[role].dot}`}
-										/>
-										<span>{SEED_ROLE_UI[role].label}</span>
-									</span>
-								))}
-								<InfoTooltip label='What the seed colours mean' width={264}>
-									<div className='flex flex-col gap-2'>
-										{SEED_ROLES.map((role) => (
-											<span key={role}>
-												<span className='font-semibold'>
-													{SEED_ROLE_UI[role].label}:
-												</span>{' '}
-												<span className='text-ink-muted'>
-													{SEED_ROLE_UI[role].description}
-												</span>
+						<div className='flex flex-wrap items-center gap-3 text-t-sm text-ink-muted'>
+							<span className='text-ink-faint'>Tap again to cycle:</span>
+							{visibleRoles.map((role) => (
+								<span key={role} className='inline-flex items-center gap-1'>
+									<span
+										className={`h-2 w-2 rounded-full ${SEED_ROLE_UI[role].dot}`}
+									/>
+									<span>{roleText(role).label}</span>
+								</span>
+							))}
+							<InfoTooltip label='What the seed colours mean' width={264}>
+								<div className='flex flex-col gap-2'>
+									{visibleRoles.map((role) => (
+										<span key={role}>
+											<span className='font-semibold'>
+												{roleText(role).label}:
+											</span>{' '}
+											<span className='text-ink-muted'>
+												{roleText(role).description}
 											</span>
-										))}
-									</div>
-								</InfoTooltip>
-							</div>
-						) : (
-							<div />
-						)}
+										</span>
+									))}
+								</div>
+							</InfoTooltip>
+						</div>
 
 						<div className='flex items-center gap-2'>
 							<button
@@ -363,8 +380,11 @@ const PlaylistInput = () => {
 						contentClassName='grid grid-cols-1 sm:grid-cols-2 gap-2 pb-1'>
 						{extractedSongs.map((song) => {
 							const selected = seedRoles.has(song.id);
-							const role = isArtistMode ? undefined : seedRoles.get(song.id);
+							const storedRole = seedRoles.get(song.id);
+							const role =
+								isArtistMode && storedRole === 'skipMain' ? 'expand' : storedRole;
 							const roleUi = SEED_ROLE_UI[role ?? 'expand'];
+							const roleDescription = role ? roleText(role).description : undefined;
 
 							return (
 								/* Concentric seed card: outer 12px, uniform padding 4px -> artwork & X button 8px */
@@ -372,18 +392,14 @@ const PlaylistInput = () => {
 									key={song.id}
 									role='button'
 									tabIndex={0}
-									onClick={() => {
-										if (isArtistMode && selected) return;
-										clickSeed(song.id);
-									}}
+									onClick={() => clickSeed(song.id, isArtistMode)}
 									onKeyDown={(e) => {
 										if (e.key === 'Enter' || e.key === ' ') {
 											e.preventDefault();
-											if (isArtistMode && selected) return;
-											clickSeed(song.id);
+											clickSeed(song.id, isArtistMode);
 										}
 									}}
-									title={role ? roleUi.description : undefined}
+									title={roleDescription}
 									className={`group relative cursor-pointer rounded-[12px] p-1 flex items-center gap-3 text-left transition-[background-color,box-shadow,transform] duration-150 ease-ease-out-expo active:scale-[0.985] select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60 ${
 										selected ? roleUi.card : UNSELECTED_CLASS
 									}`}>
@@ -416,7 +432,7 @@ const PlaylistInput = () => {
 												<span
 													className={`h-1.5 w-1.5 rounded-full ${roleUi.dot}`}
 												/>
-												{roleUi.label}
+												{roleText(role).label}
 											</span>
 										)}
 									</div>

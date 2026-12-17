@@ -22,6 +22,7 @@ import {
 } from './shared';
 import { loadPlaylistHistory } from './history';
 import { hasActiveThemeFilter } from '../themes/filter';
+import type { AudioEmbeddingPair } from '../audio/embed';
 import { NO_SEEDS_OR_THEMES_ERROR } from '../userFacingErrors';
 
 /**
@@ -59,17 +60,21 @@ export async function generateArtistPlaylist(
 		const seedSpotifyIds = seeds.map((s) => s.id);
 
 		let seedEmbeddings: number[][] = [];
+		let seedAudioEmbeddings: AudioEmbeddingPair[] = [];
 		if (seeded) {
 			const prepared = await prepareSeedEmbeddings(
 				seeds,
 				provider,
 				signal,
 				filters?.themeFilters,
+				undefined,
+				{ allowSoundOnly: true },
 			);
 			if ('error' in prepared) {
 				return { tracks: [], error: prepared.error };
 			}
 			seedEmbeddings = prepared.seedEmbeddings;
+			seedAudioEmbeddings = prepared.seedAudioEmbeddings;
 		}
 
 		throwIfAborted();
@@ -124,6 +129,10 @@ export async function generateArtistPlaylist(
 				signal,
 				themeFilters: filters?.themeFilters,
 				yearRange: filters?.yearRange,
+				seedAudioEmbeddings,
+				// one artist's catalogue is small: sound reorders it instead of cutting it down
+				enforceAudioCutoff: false,
+				syncFeatures: Boolean(filters?.paceMix),
 			},
 		);
 		throwIfAborted();
