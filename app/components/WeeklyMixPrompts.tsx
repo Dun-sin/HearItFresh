@@ -59,21 +59,13 @@ export const CreateWeeklyMixPrompt = ({
 					'Default options'
 				)}
 			</DetailRow>
-			<DetailRow label='Settings'>
-				Follows your Settings, so changes you make there apply here too. Right
-				now that&apos;s {settingsSummary}.
-			</DetailRow>
+			<DetailRow label='Settings'>Yours: {settingsSummary}</DetailRow>
 		</dl>
 
-		<div className='flex flex-col gap-1.5 px-2 text-t-sm text-ink-muted'>
-			<p>
-				Each week you get new songs once you&apos;ve played or saved{' '}
-				{Math.round(WEEKLY_ACTIVITY_MIN_SHARE * 100)}% of the current ones.
-				Until then, the playlist stays as it is. If you don&apos;t play any of
-				it for {WEEKLY_MAX_CONSECUTIVE_SKIPS} weeks in a row, the mix pauses.
-			</p>
-			<p>You can change the day and how it uses your Settings later with Edit.</p>
-		</div>
+		<p className='px-2 text-t-sm text-ink-muted'>
+			New songs once you&apos;ve played {Math.round(WEEKLY_ACTIVITY_MIN_SHARE * 100)}%
+			of it. Pauses after {WEEKLY_MAX_CONSECUTIVE_SKIPS} weeks unplayed.
+		</p>
 
 		<div className='flex flex-wrap items-center justify-end gap-2'>
 			<button type='button' onClick={onCancel} className={secondaryButton}>

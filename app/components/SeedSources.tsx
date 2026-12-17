@@ -64,7 +64,7 @@ export const ListeningSource = () => {
 		extractedSongs.length > 0 && !playlistLink.trim();
 
 	return (
-		<div className='flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[20px] bg-surface-subtle p-3'>
+		<div className='flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[20px] p-3 ring-1 ring-inset ring-line/[0.08]'>
 			<p className='px-1 text-t-sm text-ink-muted'>
 				{hasListeningSuggestions
 					? 'Want a different mix? Grab another bunch from your Spotify top tracks.'
@@ -77,7 +77,7 @@ export const ListeningSource = () => {
 					setPlaylistLink('');
 					requestSeeds({ kind: 'listening' });
 				}}
-				className='h-9 shrink-0 rounded-[12px] bg-brand px-4 text-t-sm font-semibold text-white transition-[background-color,transform,opacity] duration-150 ease-ease-out-expo hover:bg-brand-hover active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed'>
+				className='h-9 shrink-0 rounded-[12px] bg-brand/10 px-4 text-t-sm font-semibold text-brand transition-[background-color,transform,opacity] duration-150 ease-ease-out-expo hover:bg-brand/[0.16] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed'>
 				{hasListeningSuggestions ? 'Get another bunch' : 'Suggest songs'}
 			</button>
 		</div>
