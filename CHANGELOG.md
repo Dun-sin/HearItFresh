@@ -1,3 +1,11 @@
+# [1.76.0](https://github.com/Dun-sin/HearItFresh/compare/v1.75.0...v1.76.0) (2026-12-17)
+
+
+### Features
+
+* enhance artist and playlist functionality with theme filter integration and role management ([92b7257](https://github.com/Dun-sin/HearItFresh/commit/92b7257a5e4ce2215b9d94a5420b61b7c8155e59))
+* improve ListeningSource UI and simplify WeeklyMixPrompts settings description ([7999641](https://github.com/Dun-sin/HearItFresh/commit/7999641f14be8d89f097528accf744543b04811c))
+
 # [1.75.0](https://github.com/Dun-sin/HearItFresh/compare/v1.74.0...v1.75.0) (2026-12-17)
 
 
