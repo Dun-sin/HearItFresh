@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const shuffleMock = vi.hoisted(() => vi.fn(<T,>(items: T[]) => [...items]));
+vi.mock('../utils', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../utils')>()),
+	shuffle: shuffleMock,
+}));
 import {
 	applyUserSettingsToWeeklyOptions,
 	buildWeeklyMixName,
@@ -93,6 +99,17 @@ describe('pickCohesiveWeeklySeeds', () => {
 		expect(ids).toContain('4');
 		expect(ids).toContain('5');
 		expect(ids).toContain('6');
+	});
+
+	afterEach(() => shuffleMock.mockImplementation((items) => [...items]));
+
+	it('varies seeds by picking at random from only the best 2× count', () => {
+		shuffleMock.mockImplementation((items) => [...items].reverse());
+		const shortTerm = Array.from({ length: 30 }, (_, i) => t(`${i}`, `Artist${i}`));
+
+		const ids = pickCohesiveWeeklySeeds(shortTerm, [], [], 5).map((x) => x.id);
+
+		expect(ids).toEqual(['9', '8', '7', '6', '5']);
 	});
 });
 

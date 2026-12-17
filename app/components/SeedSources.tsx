@@ -56,9 +56,17 @@ export const SeedSourceTabs = ({
 };
 
 export const ListeningSource = () => {
-	const { playlistLink, setPlaylistLink, requestSeeds } = useInput();
+	const { playlistLink, setPlaylistLink, requestSeeds, seedRequest } =
+		useInput();
 	const { extractedSongs } = useSeedSongs();
 	const { loading } = useLoading();
+
+	useEffect(() => {
+		if (extractedSongs.length > 0 || loading || seedRequest) return;
+		setPlaylistLink('');
+		requestSeeds({ kind: 'listening' });
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
 
 	const hasListeningSuggestions =
 		extractedSongs.length > 0 && !playlistLink.trim();

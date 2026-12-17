@@ -3,13 +3,14 @@ import type { YearRange } from '../releaseYear/range';
 import { isThemeSlug, type ThemeFilters } from '../themes/slugs';
 import { MAX_SEEDS } from '../seedLimits';
 import { sanitizeUserSettings } from '../userSettings';
-import { cleanMusicMetadata } from '../utils';
+import { cleanMusicMetadata, shuffle } from '../utils';
 
 export const MAX_ACTIVE_WEEKLY_MIXES = 2;
 export const MAX_SAVED_WEEKLY_MIXES = 10;
 export const WEEKLY_ACTIVITY_MIN_SHARE = 0.3;
 export const WEEKLY_MAX_CONSECUTIVE_SKIPS = 10;
 export const WEEKLY_SEED_COUNT = MAX_SEEDS;
+const WEEKLY_SEED_SHORTLIST_FACTOR = 2;
 export const WEEKLY_MIN_PLAYLIST_AGE_MS = 4 * 24 * 60 * 60 * 1000;
 
 export const WEEKLY_MANUAL_RUN_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -326,8 +327,9 @@ export type WeeklyCandidateTrack = {
 /**
  * Picks cohesive seed tracks representing the user's clearest current listening habit.
  * Favors short-term top tracks and artists that appear repeatedly across their top listens,
- * lightly deprioritizes seeds used in the previous week, and caps tracks per primary artist
- * at 2 so one artist doesn't dominate the entire seed set.
+ * lightly deprioritizes seeds used in the previous week, picks at random from the best
+ * 2× count so seeds vary week to week, and caps tracks per primary artist at 2 so one
+ * artist doesn't dominate the entire seed set.
  */
 export function pickCohesiveWeeklySeeds(
 	shortTermTracks: WeeklyCandidateTrack[],
@@ -380,10 +382,16 @@ export function pickCohesiveWeeklySeeds(
 
 	scored.sort((a, b) => b.score - a.score);
 
+	const shortlistSize = count * WEEKLY_SEED_SHORTLIST_FACTOR;
+	const ordered = [
+		...shuffle(scored.slice(0, shortlistSize)),
+		...scored.slice(shortlistSize),
+	];
+
 	const picked: WeeklyCandidateTrack[] = [];
 	const pickedPerArtist = new Map<string, number>();
 
-	for (const item of scored) {
+	for (const item of ordered) {
 		if (picked.length >= count) break;
 		const used = item.primary ? (pickedPerArtist.get(item.primary) ?? 0) : 0;
 		if (item.primary && used >= 2) continue;

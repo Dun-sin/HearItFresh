@@ -35,6 +35,10 @@ vi.mock('../../db', () => ({
 	findLastOwnedSpotifyPlaylistId: mocks.findLastOwnedSpotifyPlaylistId,
 }));
 vi.mock('../../spotifyApi', () => ({ default: mocks.catalogApi, ensureCatalogAuth: vi.fn() }));
+vi.mock('../../utils', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../utils')>()),
+	shuffle: <T,>(items: T[]) => [...items],
+}));
 vi.mock('../../spotify-dummy-auth', () => ({ getDummyApi: mocks.getDummyApi }));
 vi.mock('./auth', () => ({
 	resolveSpotifyUserAuth: mocks.resolveSpotifyUserAuth,

@@ -19,7 +19,7 @@ import type { YearRange } from '../../releaseYear/range';
 import spotifyApi, { ensureCatalogAuth } from '../../spotifyApi';
 import { getDummyApi } from '../../spotify-dummy-auth';
 import { spotifyErrors } from '../../retry';
-import { cleanMusicMetadata, formatApiError } from '../../utils';
+import { cleanMusicMetadata, formatApiError, shuffle } from '../../utils';
 import { dropSpotifyConnection, resolveSpotifyUserAuth } from './auth';
 import type {
 	MusicProvider,
@@ -294,7 +294,7 @@ async function requireUserApi(ctx: ProviderAuthCtx): Promise<SpotifyWebApi> {
 	return user.api;
 }
 
-/** Takes from each listening signal in turn so no single one dominates the suggestions. */
+/** Takes a random track from each listening signal in turn so no single one dominates the suggestions. */
 export async function getListeningSuggestions(
 	ctx: ProviderAuthCtx,
 	limit = LISTENING_SUGGESTION_COUNT,
@@ -307,7 +307,7 @@ export async function getListeningSuggestions(
 			(r): r is PromiseFulfilledResult<SpotifyApi.TrackObjectFull[]> =>
 				r.status === 'fulfilled',
 		)
-		.map((r) => r.value.filter((track) => track?.id && !track.is_local));
+		.map((r) => shuffle(r.value.filter((track) => track?.id && !track.is_local)));
 	if (lists.length === 0) {
 		throw (results[0] as PromiseRejectedResult).reason;
 	}
