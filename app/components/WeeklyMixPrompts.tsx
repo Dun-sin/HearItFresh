@@ -3,6 +3,10 @@
 import type { ReactNode } from 'react';
 import { Icon } from '@iconify/react';
 import Modal from './Modal';
+import {
+	WEEKLY_ACTIVITY_MIN_SHARE,
+	WEEKLY_MAX_CONSECUTIVE_SKIPS,
+} from '../lib/weekly';
 
 const secondaryButton =
 	'inline-flex h-10 items-center rounded-[12px] bg-surface-subtle px-4 text-t-sm font-semibold text-ink transition-[background-color,color,transform] duration-150 ease-ease-out-expo hover:bg-surface-elevated active:scale-[0.97] disabled:opacity-50';
@@ -61,9 +65,15 @@ export const CreateWeeklyMixPrompt = ({
 			</DetailRow>
 		</dl>
 
-		<p className='px-2 text-t-sm text-ink-muted'>
-			You can change the day and how it uses your Settings later with Edit.
-		</p>
+		<div className='flex flex-col gap-1.5 px-2 text-t-sm text-ink-muted'>
+			<p>
+				Each week you get new songs once you&apos;ve played or saved{' '}
+				{Math.round(WEEKLY_ACTIVITY_MIN_SHARE * 100)}% of the current ones.
+				Until then, the playlist stays as it is. If you don&apos;t play any of
+				it for {WEEKLY_MAX_CONSECUTIVE_SKIPS} weeks in a row, the mix pauses.
+			</p>
+			<p>You can change the day and how it uses your Settings later with Edit.</p>
+		</div>
 
 		<div className='flex flex-wrap items-center justify-end gap-2'>
 			<button type='button' onClick={onCancel} className={secondaryButton}>

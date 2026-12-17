@@ -32,11 +32,9 @@ import { buildArtistPlaylistName } from '../lib/helpers';
 import { validateGenerationRequest } from '../lib/generatePlaylist/validate';
 import { MIN_SEEDS } from '../lib/seedLimits';
 import {
-	WEEKLY_ACTIVITY_MIN_MATCHES,
-	WEEKLY_MAX_CONSECUTIVE_SKIPS,
 	WEEKLY_SOURCE_ID,
 	WEEKLY_SOURCE_NAME,
-	countWeeklyActivityMatches,
+	decideWeeklyActivity,
 	isWeeklyPlaylistTooFresh,
 	pickCohesiveWeeklySeeds,
 	resolveWeeklyGenerationOptions,
@@ -617,18 +615,18 @@ export const runWeeklyMix = inngest.createFunction(
 		const { data: listening } = listeningResult;
 
 		if (!immediate && mix.lastTrackIds.length > 0) {
-			const matches = countWeeklyActivityMatches(
-				mix.lastTrackIds,
-				listening.activityTrackIds,
-			);
-			if (matches < WEEKLY_ACTIVITY_MIN_MATCHES) {
-				const nextSkips = mix.consecutiveSkips + 1;
-				const optedOut = nextSkips >= WEEKLY_MAX_CONSECUTIVE_SKIPS;
+			const activity = decideWeeklyActivity({
+				lastTrackIds: mix.lastTrackIds,
+				activityTrackIds: listening.activityTrackIds,
+				consecutiveSkips: mix.consecutiveSkips,
+			});
+			if (!activity.refresh) {
+				const { matches, required, consecutiveSkips, optedOut } = activity;
 				await step.run('record-weekly-skip', () =>
 					prisma.weeklyMix.update({
 						where: { id: mix.id },
 						data: {
-							consecutiveSkips: nextSkips,
+							consecutiveSkips,
 							lastSkippedAt: new Date(),
 							...(optedOut
 								? { enabled: false, pausedReason: 'inactive' }
@@ -639,7 +637,8 @@ export const runWeeklyMix = inngest.createFunction(
 				return {
 					status: optedOut ? 'opted_out' : 'skipped',
 					matches,
-					consecutiveSkips: nextSkips,
+					required,
+					consecutiveSkips,
 				};
 			}
 		}

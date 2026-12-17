@@ -292,7 +292,7 @@ export async function getListeningTracks(api: SpotifyWebApi) {
 /**
  * Fetches all listening signals needed for a Weekly Mix run in one parallel batch:
  * short-term & medium-term top tracks (for cohesive seed picking) plus recently played
- * and saved tracks (for the ≥ 5 activity check against last week's playlist).
+ * and saved tracks (for the activity check against last week's playlist).
  */
 export async function getWeeklyListeningSnapshot(api: SpotifyWebApi) {
 	const [shortTerm, mediumTerm, recentlyPlayed, saved] =

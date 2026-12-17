@@ -7,7 +7,7 @@ import { cleanMusicMetadata } from '../utils';
 
 export const MAX_ACTIVE_WEEKLY_MIXES = 2;
 export const MAX_SAVED_WEEKLY_MIXES = 10;
-export const WEEKLY_ACTIVITY_MIN_MATCHES = 5;
+export const WEEKLY_ACTIVITY_MIN_SHARE = 0.3;
 export const WEEKLY_MAX_CONSECUTIVE_SKIPS = 10;
 export const WEEKLY_SEED_COUNT = MAX_SEEDS;
 export const WEEKLY_MIN_PLAYLIST_AGE_MS = 4 * 24 * 60 * 60 * 1000;
@@ -421,4 +421,44 @@ export function countWeeklyActivityMatches(
 		if (recent.has(id)) matched.add(id);
 	}
 	return matched.size;
+}
+
+export type WeeklyActivityDecision =
+	| { refresh: true; matches: number; required: number }
+	| {
+			refresh: false;
+			matches: number;
+			required: number;
+			consecutiveSkips: number;
+			optedOut: boolean;
+	  };
+
+/**
+ * Refreshes once 30% of last week's playlist shows up in recent listening.
+ * Only weeks with no plays at all count toward auto-pause.
+ */
+export function decideWeeklyActivity({
+	lastTrackIds,
+	activityTrackIds,
+	consecutiveSkips,
+}: {
+	lastTrackIds: string[];
+	activityTrackIds: Iterable<string>;
+	consecutiveSkips: number;
+}): WeeklyActivityDecision {
+	const matches = countWeeklyActivityMatches(lastTrackIds, activityTrackIds);
+	const required = Math.max(
+		1,
+		Math.ceil(new Set(lastTrackIds).size * WEEKLY_ACTIVITY_MIN_SHARE),
+	);
+	if (matches >= required) return { refresh: true, matches, required };
+
+	const nextSkips = matches === 0 ? consecutiveSkips + 1 : 0;
+	return {
+		refresh: false,
+		matches,
+		required,
+		consecutiveSkips: nextSkips,
+		optedOut: nextSkips >= WEEKLY_MAX_CONSECUTIVE_SKIPS,
+	};
 }

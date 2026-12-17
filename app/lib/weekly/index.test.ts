@@ -4,6 +4,7 @@ import {
 	buildWeeklyMixName,
 	buildWeeklyOptionsKey,
 	countWeeklyActivityMatches,
+	decideWeeklyActivity,
 	editWeeklyGenerationOptions,
 	isWeeklyPlaylistTooFresh,
 	pickCohesiveWeeklySeeds,
@@ -180,5 +181,25 @@ describe('countWeeklyActivityMatches', () => {
 				['t2', 't4', 't6', 't99', 't2'],
 			),
 		).toBe(3);
+	});
+});
+
+describe('decideWeeklyActivity', () => {
+	const lastTrackIds = Array.from({ length: 100 }, (_, i) => `t${i}`);
+
+	it('refreshes at 30% listened, and only fully silent weeks count toward auto-pause', () => {
+		const played = (n: number) => lastTrackIds.slice(0, n);
+
+		expect(
+			decideWeeklyActivity({ lastTrackIds, activityTrackIds: played(30), consecutiveSkips: 4 }),
+		).toMatchObject({ refresh: true, matches: 30, required: 30 });
+
+		expect(
+			decideWeeklyActivity({ lastTrackIds, activityTrackIds: played(29), consecutiveSkips: 9 }),
+		).toMatchObject({ refresh: false, consecutiveSkips: 0, optedOut: false });
+
+		expect(
+			decideWeeklyActivity({ lastTrackIds, activityTrackIds: ['other'], consecutiveSkips: 9 }),
+		).toMatchObject({ refresh: false, consecutiveSkips: 10, optedOut: true });
 	});
 });
