@@ -1,3 +1,10 @@
+# [1.78.0](https://github.com/Dun-sin/HearItFresh/compare/v1.77.0...v1.78.0) (2026-12-19)
+
+
+### Features
+
+* enhance playlist status handling with polling logic and error management ([c342383](https://github.com/Dun-sin/HearItFresh/commit/c3423837df339741860e7f6a94ce82d09dadf86a))
+
 # [1.77.0](https://github.com/Dun-sin/HearItFresh/compare/v1.76.0...v1.77.0) (2026-12-19)
 
 
