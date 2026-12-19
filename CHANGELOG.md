@@ -1,3 +1,11 @@
+# [1.77.0](https://github.com/Dun-sin/HearItFresh/compare/v1.76.0...v1.77.0) (2026-12-19)
+
+
+### Features
+
+* implement boot task management for improved loading states across components ([b43bc6b](https://github.com/Dun-sin/HearItFresh/commit/b43bc6b778f0a97e05b38df40eb232e10842708b))
+* integrate shuffle utility for varied seed selection in weekly mixes and improve ListeningSource logic ([bb8acf9](https://github.com/Dun-sin/HearItFresh/commit/bb8acf9ac1ce893a7ac70f12298684f68e48d78b))
+
 # [1.76.0](https://github.com/Dun-sin/HearItFresh/compare/v1.75.0...v1.76.0) (2026-12-17)
 
 
