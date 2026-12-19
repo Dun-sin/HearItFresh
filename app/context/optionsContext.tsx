@@ -105,7 +105,7 @@ const OptionsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 		useState<PlaylistDeliveryMode>('ask');
 
 	const [isHydrated, setIsHydrated] = useState(false);
-	const { user } = useAuth();
+	const { user, finishBootTask } = useAuth();
 	const userId = user?.user_id;
 	// userId whose server settings have been loaded; saves are only sent after this matches
 	const [serverSyncedFor, setServerSyncedFor] = useState<string | null>(null);
@@ -179,7 +179,8 @@ const OptionsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
 			})
 			.catch((err) => {
 				console.warn('[options] Failed to load server settings:', err);
-			});
+			})
+			.finally(() => finishBootTask('settings'));
 		return () => {
 			cancelled = true;
 		};

@@ -60,9 +60,14 @@ export const ListeningSource = () => {
 		useInput();
 	const { extractedSongs } = useSeedSongs();
 	const { loading } = useLoading();
+	const { finishBootTask } = useAuth();
 
 	useEffect(() => {
-		if (extractedSongs.length > 0 || loading || seedRequest) return;
+		if (extractedSongs.length > 0 || loading) {
+			finishBootTask('listening');
+			return;
+		}
+		if (seedRequest) return;
 		setPlaylistLink('');
 		requestSeeds({ kind: 'listening' });
 		// eslint-disable-next-line react-hooks/exhaustive-deps

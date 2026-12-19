@@ -103,6 +103,7 @@ const SubmitButton = () => {
 		setGuestCredentials,
 		refreshConnection,
 		isProviderConnected,
+		finishBootTask,
 	} = useAuth();
 	const { setLoadingMessage } = useLoading();
 	const {
@@ -1273,6 +1274,7 @@ const SubmitButton = () => {
 		} finally {
 			setLoading(false);
 			setLoadingMessage(null);
+			finishBootTask('listening');
 		}
 	}
 

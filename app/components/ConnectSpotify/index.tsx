@@ -6,8 +6,15 @@ import { Icon } from '@iconify/react';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
-import { useAuth } from '@/app/context/authContext';
+import { useAuth, type BootTask } from '@/app/context/authContext';
 import useRefreshToken from '@/app/hooks/useRefreshToken';
+
+const BOOT_MESSAGES: Record<BootTask, string> = {
+	connections: 'Loading your account…',
+	settings: 'Loading your settings…',
+	history: 'Loading your history…',
+	listening: 'Finding songs from your listening…',
+};
 
 const ConnectSpotify = ({ authUrl }: { authUrl: string }) => {
 	const {
@@ -20,6 +27,7 @@ const ConnectSpotify = ({ authUrl }: { authUrl: string }) => {
 		continueAsGuest,
 		setUserData,
 		setAccessToken,
+		pendingBootTask,
 	} = useAuth();
 
 	const [expires, setExpires] = useState<number | null>(null);
@@ -137,7 +145,15 @@ const ConnectSpotify = ({ authUrl }: { authUrl: string }) => {
 
 	useRefreshToken(expires, refreshAccessToken);
 
-	if (!isAuthHydrated || isLoggedIn || isGuest) return null;
+	if (!isAuthHydrated || isGuest) return null;
+	const booting = isLoggedIn && pendingBootTask !== null;
+	if (isLoggedIn && !booting) return null;
+
+	const showProgress = isAuthInProgress || booting;
+	const progressMessage =
+		booting && pendingBootTask
+			? BOOT_MESSAGES[pendingBootTask]
+			: 'Connecting your Google account…';
 
 	return (
 		<div className='animate-backdrop-enter fixed inset-0 z-20 flex items-center justify-center bg-canvas/80 backdrop-blur-md px-4'>
@@ -153,15 +169,15 @@ const ConnectSpotify = ({ authUrl }: { authUrl: string }) => {
 						className='h-12 w-12 object-contain'
 					/>
 
-					{isAuthInProgress ? (
+					{showProgress ? (
 						<div className='flex flex-col items-center gap-3 py-2'>
 							<span
 								aria-hidden='true'
 								className='h-6 w-6 rounded-full border-2 border-line/[0.15] border-t-brand animate-spin'
 								style={{ animationDuration: '700ms' }}
 							/>
-							<p className='text-t-md font-medium text-ink'>
-								Connecting your Google account…
+							<p role='status' className='text-t-md font-medium text-ink'>
+								{progressMessage}
 							</p>
 						</div>
 					) : (
@@ -177,7 +193,7 @@ const ConnectSpotify = ({ authUrl }: { authUrl: string }) => {
 					)}
 				</div>
 
-				{!isAuthInProgress && (
+				{!showProgress && (
 					<div className='flex flex-col gap-2 w-full'>
 						<a
 							href={authUrl}

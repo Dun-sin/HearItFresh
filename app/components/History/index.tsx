@@ -36,7 +36,8 @@ const HistorySkeletonRow = () => (
 );
 
 const History = () => {
-	const { user, isGuest, isAuthHydrated, exitGuestMode } = useAuth();
+	const { user, isGuest, isAuthHydrated, exitGuestMode, finishBootTask } =
+		useAuth();
 	const { history, setHistory } = useHistory();
 	const [isRetrying, setIsRetrying] = useState(false);
 	const [isLoadingHistory, setIsLoadingHistory] = useState(false);
@@ -110,6 +111,7 @@ const History = () => {
 			console.error('[getHistory] Error:', error);
 		} finally {
 			setIsLoadingHistory(false);
+			finishBootTask('history');
 		}
 	}
 

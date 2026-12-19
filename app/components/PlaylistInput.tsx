@@ -86,7 +86,13 @@ const ARTIST_SEED_ROLE_TEXT: Partial<
 
 const PlaylistInput = () => {
 	const { loading } = useLoading();
-	const { user, isAuthHydrated, isProviderConnected } = useAuth();
+	const {
+		user,
+		isAuthHydrated,
+		isProviderConnected,
+		connectionsReady,
+		finishBootTask,
+	} = useAuth();
 	const { errorMessages } = useGeneralState();
 	const { spotifyPlaylist, playlistLink, setPlaylistLink } = useInput();
 	const { selectedArtist, themeFilters } = useOptions();
@@ -131,6 +137,12 @@ const PlaylistInput = () => {
 			spotifyPlaylist.current.disabled = loading;
 		}
 	}, [loading, spotifyPlaylist, source]);
+
+	useEffect(() => {
+		if (connectionsReady && (!spotifyConnected || source !== 'listening')) {
+			finishBootTask('listening');
+		}
+	}, [connectionsReady, spotifyConnected, source, finishBootTask]);
 
 	const optionalTag = seedsOptional && (
 		<span className='rounded-[8px] bg-brand/10 px-2 py-0.5 text-t-sm font-medium text-brand'>

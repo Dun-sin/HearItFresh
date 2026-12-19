@@ -17,6 +17,10 @@ import { PROVIDER_NAMES, type ProviderName } from '../lib/providers/types';
 const GUEST_MODE_KEY = 'hif_guest_mode';
 const GUEST_CREDENTIALS_KEY = 'hif_guest_credentials';
 
+export const BOOT_TASKS = ['connections', 'settings', 'history', 'listening'] as const;
+export type BootTask = (typeof BOOT_TASKS)[number];
+const BOOT_TIMEOUT_MS = 15_000;
+
 export type GuestCredentialsMap = Partial<Record<ProviderName, GuestCredentials>>;
 
 const readGuestCredentials = (): GuestCredentialsMap => {
@@ -71,6 +75,11 @@ interface AuthContextProps {
 	guestCredentialsFor: (provider: ProviderName) => GuestCredentials | undefined;
 	isProviderConnected: (provider: ProviderName) => boolean;
 	refreshConnection: (provider: ProviderName) => Promise<void>;
+	/** Every provider's connection status has been fetched for the signed-in user. */
+	connectionsReady: boolean;
+	/** The first page load task still running for a signed-in user, or null once all are done. */
+	pendingBootTask: BootTask | null;
+	finishBootTask: (task: BootTask) => void;
 }
 
 const AuthContext = createContext<AuthContextProps | undefined>(undefined);
@@ -87,7 +96,38 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 	>({});
 	const [isAuthInProgress, setAuthInProgress] = useState(false);
 	const [isAuthHydrated, setAuthHydrated] = useState(false);
+	const [finishedBootTasks, setFinishedBootTasks] = useState<ReadonlySet<BootTask>>(
+		() => new Set(),
+	);
+	const [bootTimedOut, setBootTimedOut] = useState(false);
 	const userId = user?.user_id;
+
+	const finishBootTask = useCallback((task: BootTask) => {
+		setFinishedBootTasks((current) =>
+			current.has(task) ? current : new Set(current).add(task),
+		);
+	}, []);
+
+	const connectionsReady =
+		Boolean(userId) &&
+		PROVIDER_NAMES.every((provider) => provider in storedConnections);
+	const pendingBootTask = bootTimedOut
+		? null
+		: (BOOT_TASKS.find((task) => !finishedBootTasks.has(task)) ?? null);
+
+	useEffect(() => {
+		if (connectionsReady) finishBootTask('connections');
+	}, [connectionsReady, finishBootTask]);
+
+	const bootPending = pendingBootTask !== null;
+	useEffect(() => {
+		if (!isLoggedIn || !bootPending) return;
+		const timer = setTimeout(() => {
+			console.warn('[boot] Gave up waiting for the first page load to finish');
+			setBootTimedOut(true);
+		}, BOOT_TIMEOUT_MS);
+		return () => clearTimeout(timer);
+	}, [isLoggedIn, bootPending]);
 
 	const refreshConnection = useCallback(
 		async (provider: ProviderName) => {
@@ -130,6 +170,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 		setIsGuest(false);
 		setAuthInProgress(false);
 		setAccessTokenState(null);
+		setFinishedBootTasks(new Set());
+		setBootTimedOut(false);
 		clearGuestCredentials();
 		localStorage.clear();
 		axios.post('/api/auth/logout').catch((error) => {
@@ -208,6 +250,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 			guestCredentialsFor,
 			isProviderConnected,
 			refreshConnection,
+			connectionsReady,
+			pendingBootTask,
+			finishBootTask,
 		}),
 		[
 			isLoggedIn,
@@ -219,6 +264,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 			guestCredentials,
 			storedConnections,
 			refreshConnection,
+			connectionsReady,
+			pendingBootTask,
+			finishBootTask,
 		],
 	);
 
