@@ -415,8 +415,8 @@ const SubmitButton = () => {
 
 		(async () => {
 			const params = new URLSearchParams();
+			if (record.eventId) params.set('eventId', record.eventId);
 			if (record.runId) params.set('runId', record.runId);
-			else if (record.eventId) params.set('eventId', record.eventId);
 
 			try {
 				const { data } = await axios.get('/api/playlist/status', { params });
@@ -853,17 +853,20 @@ const SubmitButton = () => {
 		if (payload.userId && activeGeneratedPlaylistIdRef.current) {
 			params.set('generatedPlaylistId', activeGeneratedPlaylistIdRef.current);
 			params.set('userId', payload.userId);
-		} else if (activeRunIdRef.current) {
-			params.set('runId', activeRunIdRef.current);
-		} else if (activeEventIdRef.current) {
-			params.set('eventId', activeEventIdRef.current);
+		} else {
+			if (activeEventIdRef.current) {
+				params.set('eventId', activeEventIdRef.current);
+			}
+			if (activeRunIdRef.current) {
+				params.set('runId', activeRunIdRef.current);
+			}
 		}
 
 		let data: any;
 		try {
 			({ data } = await axios.get('/api/playlist/status', { params }));
 		} catch (err) {
-			if (!axios.isAxiosError(err) || !err.response) throw err;
+			if (!axios.isAxiosError(err)) throw err;
 			if (abortedRef.current) return;
 			await new Promise((r) => setTimeout(r, 5000));
 			await pollForCompletion(payload, unexpectedRetries + 1);
@@ -895,8 +898,7 @@ const SubmitButton = () => {
 
 		if (!payload.userId && data.runId) {
 			activeRunIdRef.current = data.runId;
-			activeEventIdRef.current = null;
-			patchPendingGeneration({ runId: data.runId, eventId: null });
+			patchPendingGeneration({ runId: data.runId });
 			patchGuestGeneration({ runId: data.runId });
 		}
 

@@ -131,6 +131,20 @@ export function extractRunErrorMessage(
 }
 
 /**
+ * The status a poller can act on: terminal statuses pass through, a Completed
+ * run without its output yet and anything unrecognised read as Running.
+ */
+export function pollableStatus(
+	status: InngestRunStatus | null,
+	output: PlaylistOutput | null,
+): InngestRunStatus {
+	if (status === 'Failed' || status === 'Cancelled') return status;
+	if (status === 'Completed') return output ? 'Completed' : 'Running';
+	if (status === 'Pending' || status === 'Scheduled') return status;
+	return 'Running';
+}
+
+/**
  * Returns the canonical active status of a run, or false for terminal/null runs.
  * Active statuses are `Running`, `Scheduled`, and `Pending`.
  */
@@ -169,7 +183,11 @@ export const getCurrentRunForEvent = async (
 	const isTerminal = TERMINAL_STATUSES.includes(status as InngestRunStatus);
 	if (!isTerminal) return run;
 
-	return await getInngestRunStatus(runId);
+	try {
+		return (await getInngestRunStatus(runId)) ?? run;
+	} catch {
+		return run;
+	}
 };
 
 export const getInngestRunStatus = async (

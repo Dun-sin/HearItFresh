@@ -30,6 +30,9 @@ const failedRun = (message: string) => ({
 });
 
 beforeEach(() => {
+	mocks.findUnique.mockReset();
+	mocks.getInngestRunStatus.mockReset();
+	mocks.getCurrentRunForEvent.mockReset();
 	vi.spyOn(console, 'error').mockImplementation(() => {});
 	mocks.getSessionUserId.mockReturnValue('u1');
 });
@@ -60,6 +63,50 @@ describe('GET /api/playlist/status', () => {
 	it('reports a guest event as pending until its run exists', async () => {
 		mocks.getCurrentRunForEvent.mockResolvedValue(null);
 		expect(await (await get({ eventId: 'e1' })).json()).toMatchObject({ status: 'Pending', runId: null });
+	});
+
+	it('polls a guest by event even after the run id is known, and waits for the output', async () => {
+		mocks.getCurrentRunForEvent.mockResolvedValue({ run_id: 'r1', status: 'Completed' });
+
+		expect(await (await get({ eventId: 'e1', runId: 'r1' })).json()).toMatchObject({
+			status: 'Running',
+			output: null,
+			runId: 'r1',
+		});
+		expect(mocks.getInngestRunStatus).not.toHaveBeenCalled();
+	});
+
+	it('never hands a guest a status it cannot act on', async () => {
+		mocks.getInngestRunStatus.mockRejectedValueOnce(new Error('Failed to fetch run status: 404'));
+		const notFound = await get({ runId: 'r1' });
+		expect(notFound.status).toBe(200);
+		expect((await notFound.json()).status).toBe('Running');
+
+		mocks.getInngestRunStatus.mockResolvedValueOnce({ id: 'r1', status: 'Queued' });
+		expect((await (await get({ runId: 'r1' })).json()).status).toBe('Running');
+	});
+
+	it('trusts a completed DB record while Inngest still reports the run as running', async () => {
+		mocks.getInngestRunStatus.mockResolvedValue({ id: 'r1', status: 'Running' });
+		mocks.findUnique.mockResolvedValue({
+			id: 'g1',
+			userId: 'u1',
+			inngestRunId: 'r1',
+			status: 'completed',
+			playlistId: 'pl1',
+			playlistLink: 'https://open.spotify.com/playlist/pl1',
+			playlistName: 'Mix',
+			ownedByUser: false,
+		});
+
+		expect(await (await get({ generatedPlaylistId: 'g1' })).json()).toMatchObject({
+			status: 'Completed',
+			output: {
+				link: 'https://open.spotify.com/playlist/pl1',
+				name: 'Mix',
+				playlistId: 'pl1',
+			},
+		});
 	});
 
 	it('returns 404 for an unknown signed-in generation', async () => {
