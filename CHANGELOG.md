@@ -1,3 +1,10 @@
+# [1.81.0](https://github.com/Dun-sin/HearItFresh/compare/v1.80.0...v1.81.0) (2026-12-20)
+
+
+### Features
+
+* enhance error handling, add audio embedding retrieval, and implement batch processing for songs ([522b9cc](https://github.com/Dun-sin/HearItFresh/commit/522b9cc202416d73290dcd56e18fb1d20b89919e))
+
 # [1.80.0](https://github.com/Dun-sin/HearItFresh/compare/v1.79.0...v1.80.0) (2026-12-20)
 
 
