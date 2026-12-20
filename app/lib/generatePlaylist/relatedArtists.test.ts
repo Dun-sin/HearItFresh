@@ -17,6 +17,7 @@ vi.mock('../helpers', () => ({
 }));
 vi.mock('./shared', () => ({
 	PLAYLIST_SIZE: 100,
+	RESOLVE_HEADROOM: 20,
 	createAbortGuard: () => () => {},
 	fillableCount: (refs: unknown[]) => refs.length,
 	scoreTracks: mocks.scoreTracks,

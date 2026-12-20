@@ -19,6 +19,7 @@ import { loadPlaylistHistory } from './history';
 import { createPaceBudget } from '../pace/reccobeats';
 import { createAudioBudget, createSeedAudioBudget } from '../audio/persist';
 import { hasSoundMix } from '../audio/similarity';
+import { warmAudioEmbedding } from '../audio/embed';
 
 export async function generateSeedPlaylist(
 	seeds: SeedInput[],
@@ -33,6 +34,7 @@ export async function generateSeedPlaylist(
 
 	try {
 		throwIfAborted();
+		warmAudioEmbedding();
 		await ensureCatalogAuth();
 		console.log(`Generating seed playlist (provider=${provider})...`);
 

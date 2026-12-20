@@ -13,6 +13,7 @@ import type { ProviderAuthCtx, ProviderName } from '../providers/types';
 import pLimit from 'p-limit';
 import {
 	PLAYLIST_SIZE,
+	RESOLVE_HEADROOM,
 	createAbortGuard,
 	fillableCount,
 	resolveSpotifyTracksToRefs,
@@ -257,6 +258,22 @@ export async function expandWithRelatedArtists({
 					ignoreGenre: options?.ignoreGenre,
 					enforceAudioCutoff:
 						!options?.isDifferentSound && !hasSoundMix(options?.soundMix),
+					audioTarget:
+						paced || hasSoundMix(options?.soundMix)
+							? undefined
+							: {
+									count:
+										Math.max(
+											PLAYLIST_SIZE -
+												fillableCount(
+													accumulatedRefs,
+													undefined,
+													options?.isDifferentSound,
+												),
+											0,
+										) + RESOLVE_HEADROOM,
+									differentSound: options?.isDifferentSound,
+								},
 				},
 			);
 			throwIfAborted();

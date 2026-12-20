@@ -42,11 +42,13 @@ import { createPaceBudget, type PaceBudget } from '../pace/reccobeats';
 import type { AudioEmbeddingPair } from '../audio/embed';
 import {
 	createAudioBudget,
+	createAudioQueue,
 	syncAudioEmbeddings,
 	type AudioBudget,
 	type AudioEmbeddableRow,
 } from '../audio/persist';
 import {
+	AUDIO_CUTOFF,
 	DIFFERENT_SOUND_MAX_SIMILARITY,
 	balanceBySeedSound,
 	blendLyricAndAudioRank,
@@ -188,10 +190,12 @@ export function scoreAgainstSeeds(
 	};
 }
 
+const lyricRankOf = (t: Score) => t.maxScore + HIT_BONUS * t.hitRatio;
+
 // strength of the single best match leads; matching several seeds is only a nudge,
 // blended with MERT + CLAP sonic similarity when available
 const rankOf = (t: Score) =>
-	blendLyricAndAudioRank(t.maxScore + HIT_BONUS * t.hitRatio, t.audioScore);
+	blendLyricAndAudioRank(lyricRankOf(t), t.audioScore);
 
 export const byRankDesc = (a: Score, b: Score) => rankOf(b) - rankOf(a);
 
@@ -345,6 +349,8 @@ export type ScoringFilters = {
 	ignoreGenre?: boolean;
 	enforceAudioCutoff?: boolean;
 	syncFeatures?: boolean;
+	/** Sonically checked tracks the caller still needs; audio stops once they're found. */
+	audioTarget?: { count: number; differentSound?: boolean };
 };
 
 /** Drops songs whose earliest known release falls outside the range. */
@@ -374,10 +380,31 @@ export async function scoreTracks(
 		ignoreGenre = false,
 		enforceAudioCutoff = true,
 		syncFeatures = true,
+		audioTarget,
 	}: ScoringFilters = {},
 ): Promise<ScoredCandidate[]> {
 	const filtering = hasActiveThemeFilter(themeFilters);
 	const ranking = seedEmbeddings.length > 0;
+
+	const audioQueue =
+		seedAudioEmbeddings.length > 0
+			? createAudioQueue({
+					budget: audioBudget,
+					signal,
+					target: audioTarget?.count,
+					passes: (pair) => {
+						const { audioScore } = scoreAudioAgainstSeeds(pair, seedAudioEmbeddings, {
+							ignoreGenre,
+						});
+						if (typeof audioScore !== 'number') return false;
+						return audioTarget?.differentSound
+							? audioScore < DIFFERENT_SOUND_MAX_SIMILARITY
+							: audioScore >= AUDIO_CUTOFF;
+					},
+				})
+			: null;
+	// theme and year filters drop tracks in batches, so audio waits for them
+	const streamAudio = !filtering && !hasYearRange(yearRange);
 
 	const scoredTracks = await Promise.all(
 		newTracks
@@ -408,15 +435,14 @@ export async function scoreTracks(
 						return null;
 					}
 
-					if (!ranking) {
-						return { ...track, ...UNRANKED, song: processed };
-					}
-
-					const scored = scoreAgainstSeeds(emb, seedEmbeddings);
-					if (scored.maxScore < CUTOFF) {
+					const scored = ranking ? scoreAgainstSeeds(emb, seedEmbeddings) : UNRANKED;
+					if (ranking && scored.maxScore < CUTOFF) {
 						return null;
 					}
 
+					if (streamAudio) {
+						audioQueue?.add(processed as AudioEmbeddableRow, lyricRankOf(scored));
+					}
 					return { ...track, ...scored, song: processed };
 				} catch (e) {
 					console.error(
@@ -432,29 +458,36 @@ export async function scoreTracks(
 		(t): t is ScoredWithSong => t !== null,
 	);
 
-	const [, themed] = await Promise.all([
-		recordCandidateYears(
-			survivors.map(({ song, releaseYear }) => ({
-				songId: song.id,
-				year: releaseYear,
-			})),
-		),
-		filtering
-			? keepMatchingThemes(survivors, themeFilters, signal)
-			: Promise.resolve(survivors),
-	]);
+	let themed: ScoredWithSong[];
+	let kept: ScoredWithSong[];
+	try {
+		[, themed] = await Promise.all([
+			recordCandidateYears(
+				survivors.map(({ song, releaseYear }) => ({
+					songId: song.id,
+					year: releaseYear,
+				})),
+			),
+			filtering
+				? keepMatchingThemes(survivors, themeFilters, signal)
+				: Promise.resolve(survivors),
+		]);
 
-	const kept = await keepInYearRange(
-		themed.map((c) => ({
-			...c,
-			song: {
-				...c.song,
-				releaseYear: earliestOf(c.song.releaseYear, c.releaseYear),
-			},
-		})),
-		yearRange,
-		signal,
-	);
+		kept = await keepInYearRange(
+			themed.map((c) => ({
+				...c,
+				song: {
+					...c.song,
+					releaseYear: earliestOf(c.song.releaseYear, c.releaseYear),
+				},
+			})),
+			yearRange,
+			signal,
+		);
+	} catch (err) {
+		audioQueue?.cancel();
+		throw err;
+	}
 
 	console.log(
 		`[Scoring Summary] ${survivors.length}/${newTracks.length} tracks ${ranking ? 'passed cutoff' : 'have lyrics'}` +
@@ -464,7 +497,13 @@ export async function scoreTracks(
 				: ''),
 	);
 
-	const [features, audioEmbeddings] = await Promise.all([
+	if (!streamAudio) {
+		for (const candidate of kept) {
+			audioQueue?.add(candidate.song as AudioEmbeddableRow, lyricRankOf(candidate));
+		}
+	}
+
+	const [features, audio] = await Promise.all([
 		syncFeatures
 			? syncAudioFeatures(
 					kept.map(({ song }) => song),
@@ -472,17 +511,24 @@ export async function scoreTracks(
 					signal,
 				)
 			: Promise.resolve(new Map<string, AudioFeatures | null>()),
-		seedAudioEmbeddings.length > 0
-			? syncAudioEmbeddings(
-					kept.map(({ song }) => song as AudioEmbeddableRow),
-					audioBudget,
-					signal,
-				)
-			: Promise.resolve(new Map<string, AudioEmbeddingPair | null>()),
+		audioQueue ? audioQueue.finish() : Promise.resolve(null),
 	]);
+	const audioEmbeddings = audio?.pairs ?? new Map<string, AudioEmbeddingPair | null>();
+
+	// once the target is met, a track never checked would only slip past the sonic filter
+	const audioChecked = (id: string) => !audio?.targetMet || audio.checked.has(id);
+	const unchecked = kept.filter(({ song }) => !audioChecked(song.id)).length;
+	if (unchecked > 0) {
+		console.log(
+			`[Audio] Enough tracks matched the seeds' sound, skipped ${unchecked} lower-ranked tracks`,
+		);
+	}
 
 	const scored = kept
-		.filter(({ name, song }) => !isInstrumental(name, features.get(song.id)))
+		.filter(
+			({ name, song }) =>
+				audioChecked(song.id) && !isInstrumental(name, features.get(song.id)),
+		)
 		.map(({ song, ...candidate }) => ({
 			...candidate,
 			...scoreAudioAgainstSeeds(

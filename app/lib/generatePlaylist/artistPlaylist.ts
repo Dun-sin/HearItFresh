@@ -22,7 +22,7 @@ import {
 } from './shared';
 import { loadPlaylistHistory } from './history';
 import { hasActiveThemeFilter } from '../themes/filter';
-import type { AudioEmbeddingPair } from '../audio/embed';
+import { warmAudioEmbedding, type AudioEmbeddingPair } from '../audio/embed';
 import { NO_SEEDS_OR_THEMES_ERROR } from '../userFacingErrors';
 
 /**
@@ -52,6 +52,7 @@ export async function generateArtistPlaylist(
 
 	try {
 		throwIfAborted();
+		if (seeded) warmAudioEmbedding();
 		await ensureCatalogAuth();
 		console.log(
 			`Generating artist playlist for ${artist.name} (provider=${provider}, ${seeded ? `${seeds.length} seeds` : 'themes only'})...`,

@@ -105,8 +105,10 @@ describe('PATCH /api/weekly/:id', () => {
 
 	it('moving the refresh day still keeps the playlist for the minimum age', async () => {
 		const lastRunAt = new Date(Date.now() - 24 * 60 * 60 * 1000);
-		mocks.findFirst.mockResolvedValue(mixRow({ playlistId: 'pl1', lastRunAt }));
 		const tomorrow = (new Date().getUTCDay() + 1) % 7;
+		mocks.findFirst.mockResolvedValue(
+			mixRow({ playlistId: 'pl1', lastRunAt, refreshDay: (tomorrow + 3) % 7 }),
+		);
 		const res = await patch({ refreshDay: tomorrow, timezone: 'UTC' });
 
 		expect(res.status).toBe(200);

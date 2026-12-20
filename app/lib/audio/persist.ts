@@ -61,6 +61,216 @@ function cachedPair(row: AudioEmbeddableRow): AudioEmbeddingPair | null {
 	return { clap, mert, intensity };
 }
 
+type PersistableEmbedding = {
+	songId: string;
+	clap: number[] | null;
+	mert: number[] | null;
+	intensity?: AudioIntensity | null;
+	version: number;
+	isrc?: string | null;
+};
+
+async function embedRow(
+	row: AudioEmbeddableRow,
+	signal: AbortSignal,
+): Promise<{ pair: AudioEmbeddingPair; persist: PersistableEmbedding | null } | null> {
+	const preview = await findAudioPreview(
+		{ title: row.title, artist: row.artist, isrc: row.isrc },
+		signal,
+	);
+	if (!preview || signal.aborted) return null;
+
+	const pair = await embedAudioPreview(preview.url, signal);
+	if (!pair) return null;
+
+	return {
+		pair,
+		persist:
+			row.persist === false
+				? null
+				: {
+						songId: row.id,
+						clap: pair.clap,
+						mert: pair.mert,
+						intensity: pair.intensity ?? null,
+						version: AUDIO_EMBEDDING_VERSION,
+						isrc: preview.isrc ?? row.isrc ?? null,
+					},
+	};
+}
+
+async function persistEmbeddings(entries: PersistableEmbedding[]) {
+	if (entries.length === 0) return;
+	try {
+		await setSongAudioEmbeddings(entries);
+	} catch (err) {
+		console.error(
+			`Failed to store audio embeddings for ${entries.length} songs: ${formatApiError(err)}`,
+		);
+	}
+}
+
+export type AudioQueueResult = {
+	pairs: Map<string, AudioEmbeddingPair | null>;
+	/** Ids that were cached or sent to the embedding service. */
+	checked: Set<string>;
+	/** True when enough tracks passed that everything never checked ranks below them. */
+	targetMet: boolean;
+};
+
+export type AudioQueue = {
+	/** Queues a row; higher priority is embedded first. */
+	add: (row: AudioEmbeddableRow, priority: number) => void;
+	/** No more rows are coming; the budget only starts counting from here. */
+	finish: () => Promise<AudioQueueResult>;
+	/** Stops all embedding without waiting, for when scoring fails before `finish`. */
+	cancel: () => void;
+};
+
+/**
+ * Embeds rows best-first while they are still being added. Once `finish` is
+ * called it keeps going until `target` passing tracks outrank every row still
+ * waiting, the queue runs dry, or the budget runs out.
+ */
+export function createAudioQueue({
+	budget,
+	signal,
+	passes,
+	target,
+}: {
+	budget: AudioBudget;
+	signal?: AbortSignal;
+	passes: (pair: AudioEmbeddingPair) => boolean;
+	target?: number;
+}): AudioQueue {
+	const pairs = new Map<string, AudioEmbeddingPair | null>();
+	const checked = new Set<string>();
+	const queued = new Set<string>();
+	const passingPriorities: number[] = [];
+	const waiting: { row: AudioEmbeddableRow; priority: number }[] = [];
+	const toPersist: PersistableEmbedding[] = [];
+	const enabled = isAudioEmbeddingEnabled();
+
+	const budgetController = new AbortController();
+	const requestSignal = signal
+		? AbortSignal.any([signal, budgetController.signal])
+		: budgetController.signal;
+
+	let inFlight = 0;
+	let finished = false;
+	let stopped = false;
+	let targetMet = false;
+	let finishedAt = 0;
+	let deadline: ReturnType<typeof setTimeout> | undefined;
+	let settle: () => void = () => {};
+	const settled = new Promise<void>((resolve) => {
+		settle = resolve;
+	});
+
+	const record = (id: string, pair: AudioEmbeddingPair | null, priority: number) => {
+		pairs.set(id, pair);
+		checked.add(id);
+		if (pair && passes(pair)) passingPriorities.push(priority);
+	};
+
+	const enoughAhead = () => {
+		if (target === undefined || !finished) return false;
+		const best = waiting[0]?.priority ?? -Infinity;
+		return passingPriorities.filter((p) => p >= best).length >= target;
+	};
+
+	const pump = () => {
+		if (!stopped && enoughAhead()) {
+			stopped = true;
+			targetMet = true;
+		}
+		while (!stopped && !requestSignal.aborted && inFlight < AUDIO_SYNC_CONCURRENCY && waiting.length > 0) {
+			void run(waiting.shift()!);
+		}
+		if (finished && inFlight === 0 && (stopped || requestSignal.aborted || waiting.length === 0)) {
+			settle();
+		}
+	};
+
+	const run = async ({ row, priority }: { row: AudioEmbeddableRow; priority: number }) => {
+		inFlight++;
+		try {
+			const embedded = await embedRow(row, requestSignal);
+			if (embedded) {
+				record(row.id, embedded.pair, priority);
+				if (embedded.persist) toPersist.push(embedded.persist);
+			} else if (!requestSignal.aborted) {
+				record(row.id, null, priority);
+			}
+		} catch (err) {
+			if (!requestSignal.aborted) {
+				checked.add(row.id);
+				console.warn(
+					`Audio embedding sync failed for "${row.title}": ${formatApiError(err)}`,
+				);
+			}
+		} finally {
+			inFlight--;
+			pump();
+		}
+	};
+
+	return {
+		add(row, priority) {
+			if (finished || queued.has(row.id)) return;
+			queued.add(row.id);
+			const cached = cachedPair(row);
+			if (cached || !enabled) {
+				if (cached) record(row.id, cached, priority);
+				else {
+					pairs.set(row.id, null);
+					checked.add(row.id);
+				}
+				return;
+			}
+			if (stopped) return;
+
+			const at = waiting.findIndex((w) => w.priority < priority);
+			waiting.splice(at === -1 ? waiting.length : at, 0, { row, priority });
+			pump();
+		},
+
+		async finish() {
+			finished = true;
+			finishedAt = Date.now();
+			if (budget.remainingMs <= 0) {
+				if (waiting.length > 0) {
+					console.warn(`Audio embedding budget used up, skipping ${waiting.length} tracks`);
+				}
+				budgetController.abort();
+			} else {
+				deadline = setTimeout(() => budgetController.abort(), budget.remainingMs);
+			}
+			pump();
+
+			try {
+				await settled;
+			} finally {
+				clearTimeout(deadline);
+				budget.remainingMs -= Date.now() - finishedAt;
+			}
+			if (signal?.aborted) throw new Error('Aborted');
+
+			if (budgetController.signal.aborted && waiting.length > 0) {
+				console.warn(`Audio embedding budget used up, ${waiting.length} tracks left unchecked`);
+			}
+
+			await persistEmbeddings(toPersist);
+			return { pairs, checked, targetMet };
+		},
+
+		cancel() {
+			waiting.length = 0;
+			budgetController.abort();
+		},
+	};
+}
+
 /**
  * Returns MERT + CLAP embeddings per song id, lazily resolving 30s previews
  * and embedding any rows missing the current version (within `budget`).
@@ -95,14 +305,7 @@ export async function syncAudioEmbeddings(
 		? AbortSignal.any([signal, budgetSignal])
 		: budgetSignal;
 
-	const toPersist: {
-		songId: string;
-		clap: number[] | null;
-		mert: number[] | null;
-		intensity?: AudioIntensity | null;
-		version: number;
-		isrc?: string | null;
-	}[] = [];
+	const toPersist: PersistableEmbedding[] = [];
 
 	const limit = pLimit(AUDIO_SYNC_CONCURRENCY);
 
@@ -112,26 +315,11 @@ export async function syncAudioEmbeddings(
 				limit(async () => {
 					if (requestSignal.aborted) return;
 					try {
-						const preview = await findAudioPreview(
-							{ title: row.title, artist: row.artist, isrc: row.isrc },
-							requestSignal,
-						);
-						if (!preview || requestSignal.aborted) return;
+						const embedded = await embedRow(row, requestSignal);
+						if (!embedded) return;
 
-						const pair = await embedAudioPreview(preview.url, requestSignal);
-						if (!pair) return;
-
-						results.set(row.id, pair);
-						if (row.persist !== false) {
-							toPersist.push({
-								songId: row.id,
-								clap: pair.clap,
-								mert: pair.mert,
-								intensity: pair.intensity ?? null,
-								version: AUDIO_EMBEDDING_VERSION,
-								isrc: preview.isrc ?? row.isrc ?? null,
-							});
-						}
+						results.set(row.id, embedded.pair);
+						if (embedded.persist) toPersist.push(embedded.persist);
 					} catch (err) {
 						if (signal?.aborted) throw err;
 						if (!budgetSignal.aborted) {
@@ -147,15 +335,7 @@ export async function syncAudioEmbeddings(
 		budget.remainingMs -= Date.now() - startedAt;
 	}
 
-	if (toPersist.length > 0) {
-		try {
-			await setSongAudioEmbeddings(toPersist);
-		} catch (err) {
-			console.error(
-				`Failed to store audio embeddings for ${toPersist.length} songs: ${formatApiError(err)}`,
-			);
-		}
-	}
+	await persistEmbeddings(toPersist);
 
 	return results;
 }

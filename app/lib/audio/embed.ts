@@ -68,6 +68,20 @@ function validateVector(value: unknown, expectedDim: number): number[] | null {
 	return l2Normalize(nums);
 }
 
+const WARMUP_TIMEOUT_MS = 90_000;
+
+/** Starts a GPU container without waiting, so its cold start overlaps lyric work. */
+export function warmAudioEmbedding(): void {
+	const baseUrl = getAudioEmbeddingUrl();
+	if (!baseUrl) return;
+
+	axios
+		.get(`${baseUrl}/health`, { timeout: WARMUP_TIMEOUT_MS })
+		.catch((err) =>
+			console.warn(`Audio embedding warm-up failed: ${formatApiError(err)}`),
+		);
+}
+
 function authHeaders(): Record<string, string> {
 	const token = process.env.AUDIO_EMBEDDING_TOKEN?.trim();
 	return token ? { Authorization: `Bearer ${token}` } : {};

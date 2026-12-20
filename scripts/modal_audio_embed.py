@@ -111,7 +111,7 @@ def _l2_normalize(vec) -> list[float]:
 @app.cls(
     image=image,
     gpu="T4",
-    scaledown_window=60,
+    scaledown_window=180,
     timeout=120,
     secrets=[modal.Secret.from_name("hearitfresh-audio")],
 )
