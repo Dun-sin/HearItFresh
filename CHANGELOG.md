@@ -1,3 +1,10 @@
+# [1.82.0](https://github.com/Dun-sin/HearItFresh/compare/v1.81.0...v1.82.0) (2026-12-20)
+
+
+### Features
+
+* improve Deezer search functionality with enhanced title normalization and multiple query attempts ([916adcb](https://github.com/Dun-sin/HearItFresh/commit/916adcb7a1b06b52a3ea38c48532ee74371ba9ff))
+
 # [1.81.0](https://github.com/Dun-sin/HearItFresh/compare/v1.80.0...v1.81.0) (2026-12-20)
 
 
