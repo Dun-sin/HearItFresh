@@ -1,3 +1,12 @@
+# [1.79.0](https://github.com/Dun-sin/HearItFresh/compare/v1.78.0...v1.79.0) (2026-12-20)
+
+
+### Features
+
+* add text embedding functionality and genre vector building scripts ([a6b57e0](https://github.com/Dun-sin/HearItFresh/commit/a6b57e0b8a0c0062028b53bfa225204be16bb10a))
+* enhance genre handling and artist filtering ([c0b6ab1](https://github.com/Dun-sin/HearItFresh/commit/c0b6ab146cfc96b03e49ea703751f9cdbaf86877))
+* implement audio embedding warm-up and enhance audio queue management ([cf11f66](https://github.com/Dun-sin/HearItFresh/commit/cf11f66c33b38d9f081b4c4dfc91582967e88219))
+
 # [1.78.0](https://github.com/Dun-sin/HearItFresh/compare/v1.77.0...v1.78.0) (2026-12-19)
 
 
