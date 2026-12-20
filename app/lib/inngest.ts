@@ -21,10 +21,9 @@ const inngestGet = async (url: string, errorMessage: string) => {
 		return data;
 	} catch (err) {
 		if (axios.isAxiosError(err) && err.response) {
-			console.error(
-				`[inngest] GET ${url} failed (${err.response.status}):`,
-				err.response.data,
-			);
+			// a run that just started isn't queryable yet; pollers treat that as running
+			const log = err.response.status === 404 ? console.warn : console.error;
+			log(`[inngest] GET ${url} failed (${err.response.status}):`, err.response.data);
 			throw new Error(`${errorMessage}: ${err.response.status}`);
 		}
 		throw err;

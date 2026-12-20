@@ -48,13 +48,17 @@ const bareName = (text: string) =>
 		.replace(/ /g, '')
 		.replace(/s$/, '');
 
+// one-word handles like "NinDjent0" or "ConsciousKeys"; a plain word like "Metallica" is a real name
+const isHandle = (name: string) => !/\s/.test(name) && /\d|.\p{Lu}/u.test(name);
+
 // a name built on the genre's own words is almost always a label, channel or parody
 const namedAfterGenre = (name: string, genre: string) => {
 	const nameWords = new Set(normalize(name).split(' ').map(bareName));
 	const genreWords = normalize(genre).split(' ').map(bareName).filter((w) => w.length > 2);
 	return (
 		bareName(name) === bareName(genre) ||
-		genreWords.some((word) => nameWords.has(word) || bareName(name) === word)
+		genreWords.some((word) => nameWords.has(word) || bareName(name) === word) ||
+		(isHandle(name) && genreWords.some((word) => word.length > 3 && bareName(name).includes(word)))
 	);
 };
 

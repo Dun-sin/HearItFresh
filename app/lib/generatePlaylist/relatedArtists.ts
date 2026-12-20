@@ -1,4 +1,4 @@
-import { formatApiError } from '../utils';
+﻿import { formatApiError } from '../utils';
 import {
 	getAllTracks,
 	getEveryAlbum,
@@ -19,6 +19,7 @@ import {
 	resolveSpotifyTracksToRefs,
 	scoreTracks,
 	selectForResolve,
+	LYRIC_SCORING_CONCURRENCY,
 	titleKey,
 	type CandidateTrack,
 	type RankedRef,
@@ -252,7 +253,7 @@ export async function expandWithRelatedArtists({
 			if (newTracks.length === 0) continue;
 
 			const scoringStartedAt = Date.now();
-			const pLimitInstance = pLimit(15);
+			const pLimitInstance = pLimit(LYRIC_SCORING_CONCURRENCY);
 			const scoredTracks = await scoreTracks(
 				newTracks,
 				seedEmbeddings,

@@ -10,6 +10,7 @@ import {
 import { isUserFacingError } from '@/app/lib/userFacingErrors';
 import { formatPlaylistOutput } from '@/app/lib/helpers';
 import { getSessionUserId } from '@/app/lib/session';
+import { formatApiError } from '@/app/lib/utils';
 
 const userFacingError = (status: string | null, raw: InngestRun) => {
 	if (status !== 'Failed') return undefined;
@@ -67,7 +68,7 @@ export async function GET(req: Request) {
 			const run = await getInngestRunStatus(runId);
 			return Response.json(guestRunResponse(run ?? {}, runId));
 		} catch (error) {
-			console.error('[playlist/status] run lookup failed', error);
+			console.warn(`[playlist/status] run lookup failed: ${formatApiError(error)}`);
 			return Response.json({
 				status: 'Running',
 				output: null,
@@ -118,7 +119,7 @@ export async function GET(req: Request) {
 
 	const run = record.inngestRunId
 		? await getInngestRunStatus(record.inngestRunId).catch((error) => {
-				console.error('[playlist/status] run lookup failed', error);
+				console.warn(`[playlist/status] run lookup failed: ${formatApiError(error)}`);
 				return null;
 			})
 		: null;

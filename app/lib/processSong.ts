@@ -1,5 +1,7 @@
 import axios from 'axios';
+import { createBatcher } from './batcher';
 import { addEmbeddingToSong, clearSongEmbedding, getSong } from './db';
+import { axiosErrors, withRetry } from './retry';
 import { Song } from '../generated/prisma';
 import { SpotifyTrack } from '../types';
 import { getWeightedCentroid } from './utils';
@@ -20,6 +22,10 @@ export type EmbeddableRow = {
 	embedding: unknown;
 	embeddingVersion: number | null;
 };
+
+const EMBED_BATCH_SIZE = 64;
+const EMBED_BATCH_WAIT_MS = 15;
+const EMBED_TIMEOUT_MS = 15_000;
 
 let extractor: any = null;
 
@@ -51,41 +57,51 @@ async function getEmbeddingDev(
 	return Array.from(output.data) as number[];
 }
 
-async function getEmbeddingsProd(
-	texts: string[],
-	signal?: AbortSignal,
-): Promise<number[][]> {
-	const { data } = await axios.post<{
-		data: { index: number; embedding: number[] }[];
-	}>(
-		'https://api.deepinfra.com/v1/openai/embeddings',
-		{
-			model: 'sentence-transformers/all-MiniLM-L6-v2',
-			input: texts,
-			encoding_format: 'float',
-		},
-		{
-			headers: {
-				Authorization: `Bearer ${process.env.DEEPINFRA_TOKEN}`,
-			},
-			signal,
-		},
+async function getEmbeddingsProd(texts: string[]): Promise<number[][]> {
+	const { data } = await withRetry(
+		() =>
+			axios.post<{ data: { index: number; embedding: number[] }[] }>(
+				'https://api.deepinfra.com/v1/openai/embeddings',
+				{
+					model: 'sentence-transformers/all-MiniLM-L6-v2',
+					input: texts,
+					encoding_format: 'float',
+				},
+				{
+					headers: { Authorization: `Bearer ${process.env.DEEPINFRA_TOKEN}` },
+					timeout: EMBED_TIMEOUT_MS,
+				},
+			),
+		{ errors: axiosErrors, label: 'DeepInfra embeddings', retryOn: [429, 500, 502, 503, 504] },
 	);
 	return [...data.data]
 		.sort((a, b) => a.index - b.index)
 		.map((item) => item.embedding);
 }
 
+// one request carries chunks from every song being embedded at the same moment
+const embedChunkProd = createBatcher(getEmbeddingsProd, {
+	maxSize: EMBED_BATCH_SIZE,
+	waitMs: EMBED_BATCH_WAIT_MS,
+});
+
 export async function processSong(
 	spotifyTrack: SpotifyTrack,
 	signal?: AbortSignal,
-	{ classifyThemes = true }: { classifyThemes?: boolean } = {},
+	{
+		classifyThemes = true,
+		existing: known,
+	}: {
+		classifyThemes?: boolean;
+		/** The track's row from a batched lookup, or null when it has none; skips the per-song query. */
+		existing?: (Song & { embedding: unknown }) | null;
+	} = {},
 ): Promise<(Song & { embeddingData?: number[] | null }) | null> {
 	if (signal?.aborted) throw new Error('Aborted');
-	const existing = await getSong(
-		spotifyTrack.id,
-		spotifyTrack.provider ?? 'spotify',
-	);
+	const existing =
+		known !== undefined
+			? known
+			: await getSong(spotifyTrack.id, spotifyTrack.provider ?? 'spotify');
 
 	if (existing) {
 		if (!existing.isComplete) {
@@ -142,15 +158,14 @@ export async function getEmbedding(
 	const chunks = chunkForEmbedding(prepareLyricsForEmbedding(lyrics));
 	if (chunks.length === 0) return null;
 
+	if (signal?.aborted) throw new Error('Aborted');
 	const embeddings =
 		process.env.NODE_ENV === 'production'
-			? await getEmbeddingsProd(
-					chunks.map(({ text }) => text),
-					signal,
-				)
+			? await Promise.all(chunks.map(({ text }) => embedChunkProd(text)))
 			: await Promise.all(
 					chunks.map(({ text }) => getEmbeddingDev(text, signal)),
 				);
+	if (signal?.aborted) throw new Error('Aborted');
 	return getWeightedCentroid(
 		embeddings,
 		chunks.map(({ tokens }) => tokens),

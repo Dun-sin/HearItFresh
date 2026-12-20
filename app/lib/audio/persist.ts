@@ -1,5 +1,6 @@
 import pLimit from 'p-limit';
-import { addSongGenres, setSongAudioEmbeddings } from '../db';
+import { createBatcher } from '../batcher';
+import { addSongGenres, getStoredAudioEmbeddings, setSongAudioEmbeddings } from '../db';
 import { formatApiError } from '../utils';
 import {
 	AUDIO_EMBEDDING_VERSION,
@@ -51,6 +52,31 @@ export function parseStoredVector(value: unknown): number[] | null {
 		return Array.isArray(parsed) ? parsed : null;
 	} catch {
 		return null;
+	}
+}
+
+const loadStoredAudio = createBatcher(
+	async (songIds: string[]) => {
+		const rows = await getStoredAudioEmbeddings(songIds);
+		const byId = new Map(rows.map((row) => [row.id, row]));
+		return songIds.map((id) => byId.get(id) ?? null);
+	},
+	{ maxSize: 100, waitMs: 25 },
+);
+
+/** Adds the stored audio vectors to a row that was fetched without them. */
+export async function withStoredAudio<T extends AudioEmbeddableRow>(row: T): Promise<T> {
+	const loaded = row.clapEmbedding !== undefined || row.mertEmbedding !== undefined;
+	if (loaded || row.audioEmbeddingVersion !== AUDIO_EMBEDDING_VERSION) return row;
+
+	try {
+		const stored = await loadStoredAudio(row.id);
+		return stored
+			? { ...row, clapEmbedding: stored.clapEmbedding, mertEmbedding: stored.mertEmbedding }
+			: row;
+	} catch (err) {
+		console.warn(`Loading stored audio for "${row.title}" failed: ${formatApiError(err)}`);
+		return row;
 	}
 }
 

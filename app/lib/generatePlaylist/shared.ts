@@ -4,6 +4,8 @@ import {
 	getCachedYoutubeIds,
 	getSong,
 	getSongEmbeddings,
+	getSongsByExternalIds,
+	type LeanSong,
 } from '../db';
 import {
 	calculateCosineSimilarity,
@@ -45,6 +47,7 @@ import {
 	createAudioQueue,
 	fillMissingGenres,
 	syncAudioEmbeddings,
+	withStoredAudio,
 	type AudioBudget,
 	type AudioEmbeddableRow,
 } from '../audio/persist';
@@ -122,6 +125,8 @@ const earliestOf = (...years: (number | null | undefined)[]) => {
 export type Score = {
 	maxScore: number;
 	hitRatio: number;
+	/** Failed the sound check; only fills the playlist once passing tracks run out. */
+	fillIn?: boolean;
 } & Partial<AudioScore>;
 
 const UNRANKED: Score = { maxScore: 0, hitRatio: 0 };
@@ -200,8 +205,28 @@ const rankOf = (t: Score) =>
 
 export const byRankDesc = (a: Score, b: Score) => rankOf(b) - rankOf(a);
 
-const balancedRank = <T extends Score>(tracks: T[]): T[] =>
-	balanceBySeedSound(tracks, rankOf);
+const balancedRank = <T extends Score>(tracks: T[]): T[] => [
+	...balanceBySeedSound(tracks.filter((t) => !t.fillIn), rankOf),
+	...balanceBySeedSound(tracks.filter((t) => t.fillIn), rankOf),
+];
+
+/** With the sonic cutoff enforced, tracks below it stay as fill-ins instead of being dropped. */
+export function markFillIns<T extends Score>(tracks: T[], enforceAudioCutoff: boolean): T[] {
+	if (!enforceAudioCutoff) return tracks;
+
+	const marked = tracks.map((t) =>
+		passesAudioCutoff(t.audioScore) ? t : { ...t, fillIn: true },
+	);
+	const fillIns = marked.filter((t) => t.fillIn).length;
+	if (fillIns > 0) {
+		console.log(
+			`[Audio Cutoff] ${fillIns}/${tracks.length} tracks below sonic cutoff kept as fill-ins`,
+		);
+	}
+	return marked;
+}
+
+const withoutFillIns = <T extends Score>(tracks: T[]) => tracks.filter((t) => !t.fillIn);
 
 export const toRef = ({ provider, externalId }: RankedRef): ProviderTrackRef => ({
 	provider,
@@ -368,6 +393,41 @@ export async function keepInYearRange<
 	return rows.filter(({ song }) => inYearRange(years.get(song.id), yearRange));
 }
 
+// lrclib is a free community service; lyric fetches time out, so slots don't pile up
+export const LYRIC_SCORING_CONCURRENCY = 25;
+const KNOWN_SONG_CHUNK = 100;
+const KNOWN_SONG_CONCURRENCY = 4;
+
+/**
+ * Stored rows for the candidates, keyed by Spotify id; null means no row. An id
+ * whose chunk failed is left out, so processSong looks it up on its own.
+ */
+async function lookUpKnownSongs(spotifyIds: string[]): Promise<Map<string, LeanSong | null>> {
+	const ids = [...new Set(spotifyIds)];
+	const chunks = Array.from({ length: Math.ceil(ids.length / KNOWN_SONG_CHUNK) }, (_, i) =>
+		ids.slice(i * KNOWN_SONG_CHUNK, (i + 1) * KNOWN_SONG_CHUNK),
+	);
+	const limit = pLimit(KNOWN_SONG_CONCURRENCY);
+	const known = new Map<string, LeanSong | null>();
+
+	await Promise.all(
+		chunks.map((chunk) =>
+			limit(async () => {
+				try {
+					const rows = await getSongsByExternalIds(chunk, 'spotify');
+					const bySpotifyId = new Map(rows.map((row) => [row.spotifyId, row]));
+					for (const id of chunk) known.set(id, bySpotifyId.get(id) ?? null);
+				} catch (err) {
+					console.warn(
+						`Batched song lookup failed for ${chunk.length} tracks: ${formatApiError(err)}`,
+					);
+				}
+			}),
+		),
+	);
+	return known;
+}
+
 export async function scoreTracks(
 	newTracks: CandidateTrack[],
 	seedEmbeddings: number[][],
@@ -405,13 +465,39 @@ export async function scoreTracks(
 					},
 				})
 			: null;
-	// theme and year filters drop tracks in batches, so audio waits for them
-	const streamAudio = !filtering && !hasYearRange(yearRange);
+	// the year filter drops tracks in one batch, so audio waits for it
+	const streamAudio = !hasYearRange(yearRange);
+	const themeLimit = pLimit(CLASSIFY_CONCURRENCY);
+	const themeChecks: Promise<{ kept: ScoredWithSong | null } | { error: unknown }>[] = [];
+
+	const checkThemes = (candidate: ScoredWithSong) => {
+		const kept = filtering
+			? themeLimit(async () =>
+					(await matchesThemes(candidate.song, themeFilters, signal)) ? candidate : null,
+				)
+			: Promise.resolve(candidate);
+
+		themeChecks.push(
+			kept.then(
+				async (kept) => {
+					if (kept && streamAudio && audioQueue) {
+						const row = await withStoredAudio(kept.song as AudioEmbeddableRow);
+						audioQueue.add(row, lyricRankOf(kept));
+					}
+					return { kept };
+				},
+				(error) => ({ error }),
+			),
+		);
+	};
+
+	const scorable = newTracks.filter(
+		(track) => !isInstrumental(track.name) && !isAlternateVersion(track.name),
+	);
+	const known = await lookUpKnownSongs(scorable.map((track) => track.spotifyId));
 
 	const scoredTracks = await Promise.all(
-		newTracks
-			.filter((track) => !isInstrumental(track.name) && !isAlternateVersion(track.name))
-			.map((track) =>
+		scorable.map((track) =>
 			pLimitInstance(async () => {
 				if (signal?.aborted) return null;
 				try {
@@ -429,7 +515,7 @@ export async function scoreTracks(
 							provider: 'spotify',
 						},
 						signal,
-						{ classifyThemes: false },
+						{ classifyThemes: false, existing: known.get(track.spotifyId) },
 					);
 					if (signal?.aborted) return null;
 					const emb = processed?.embeddingData;
@@ -442,10 +528,9 @@ export async function scoreTracks(
 						return null;
 					}
 
-					if (streamAudio) {
-						audioQueue?.add(processed as AudioEmbeddableRow, lyricRankOf(scored));
-					}
-					return { ...track, ...scored, song: processed };
+					const candidate: ScoredWithSong = { ...track, ...scored, song: processed };
+					checkThemes(candidate);
+					return candidate;
 				} catch (e) {
 					console.error(
 						`✗ Error processing "${track.name}": ${formatApiError(e)}`,
@@ -463,17 +548,18 @@ export async function scoreTracks(
 	let themed: ScoredWithSong[];
 	let kept: ScoredWithSong[];
 	try {
-		[, themed] = await Promise.all([
+		const [, checks] = await Promise.all([
 			recordCandidateYears(
 				survivors.map(({ song, releaseYear }) => ({
 					songId: song.id,
 					year: releaseYear,
 				})),
 			),
-			filtering
-				? keepMatchingThemes(survivors, themeFilters, signal)
-				: Promise.resolve(survivors),
+			Promise.all(themeChecks),
 		]);
+		const failed = checks.find((check) => 'error' in check);
+		if (failed && 'error' in failed) throw failed.error;
+		themed = checks.flatMap((check) => ('kept' in check && check.kept ? [check.kept] : []));
 
 		kept = await keepInYearRange(
 			themed.map((c) => ({
@@ -499,10 +585,11 @@ export async function scoreTracks(
 				: ''),
 	);
 
-	if (!streamAudio) {
-		for (const candidate of kept) {
-			audioQueue?.add(candidate.song as AudioEmbeddableRow, lyricRankOf(candidate));
-		}
+	if (!streamAudio && audioQueue) {
+		const rows = await Promise.all(
+			kept.map(({ song }) => withStoredAudio(song as AudioEmbeddableRow)),
+		);
+		rows.forEach((row, i) => audioQueue.add(row, lyricRankOf(kept[i])));
 	}
 
 	const [features, audio] = await Promise.all([
@@ -541,17 +628,7 @@ export async function scoreTracks(
 			pace: paceOf(features.get(song.id)),
 		}));
 
-	const ranked = (
-		enforceAudioCutoff
-			? scored.filter((c) => passesAudioCutoff(c.audioScore))
-			: scored
-	).sort(byRankDesc);
-
-	if (enforceAudioCutoff && ranked.length < scored.length) {
-		console.log(
-			`[Audio Cutoff] Dropped ${scored.length - ranked.length}/${scored.length} tracks below sonic cutoff`,
-		);
-	}
+	const ranked = markFillIns(scored, enforceAudioCutoff).sort(byRankDesc);
 
 	return uniqueSongs(
 		ranked,
@@ -603,7 +680,8 @@ export function fillableCount(
 	paceMix?: PaceMix,
 	isDifferentSound?: boolean,
 ): number {
-	const eligible = isDifferentSound ? differentSoundEligible(refs) : refs;
+	const good = withoutFillIns(refs);
+	const eligible = isDifferentSound ? differentSoundEligible(good) : good;
 	return hasPaceMix(paceMix)
 		? pickPacedTracks(eligible, paceMix).length
 		: eligible.length;
@@ -612,13 +690,12 @@ export function fillableCount(
 /** Best candidates worth resolving, budgeted per pace bucket when a mix is set. */
 export function selectForResolve(
 	scored: ScoredCandidate[],
-	existing: (Paced & Partial<AudioScore>)[],
+	existing: (Paced & Score)[],
 	paceMix?: PaceMix,
 	isDifferentSound?: boolean,
 ): ScoredCandidate[] {
-	const eligibleExisting = isDifferentSound
-		? differentSoundEligible(existing)
-		: existing;
+	const good = withoutFillIns(existing);
+	const eligibleExisting = isDifferentSound ? differentSoundEligible(good) : good;
 
 	if (!hasPaceMix(paceMix)) {
 		return balancedRank(scored).slice(
@@ -656,17 +733,22 @@ export async function keepMatchingThemes<T extends { song: ClassifiableRow }>(
 
 	const checked = await Promise.all(
 		survivors.map((candidate) =>
-			limit(async () => {
-				const { song } = candidate;
-				const themes =
-					(await syncSongThemes(song, signal)) ?? song.themes ?? [];
-
-				return passesThemeFilter(themes, themeFilters) ? candidate : null;
-			}),
+			limit(async () =>
+				(await matchesThemes(candidate.song, themeFilters, signal)) ? candidate : null,
+			),
 		),
 	);
 
 	return checked.filter((c): c is Awaited<T> => c !== null);
+}
+
+async function matchesThemes(
+	song: ClassifiableRow,
+	themeFilters: ThemeFilters | undefined,
+	signal?: AbortSignal,
+): Promise<boolean> {
+	const themes = (await syncSongThemes(song, signal)) ?? song.themes ?? [];
+	return passesThemeFilter(themes, themeFilters);
 }
 
 export async function resolveSpotifyTracksToRefs(
@@ -685,6 +767,7 @@ export async function resolveSpotifyTracksToRefs(
 		audioSeed: c.audioSeed,
 		pace: c.pace,
 		artistName: c.artistName,
+		fillIn: c.fillIn,
 	});
 
 	if (provider === 'spotify') {

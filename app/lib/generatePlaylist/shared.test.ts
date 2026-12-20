@@ -31,6 +31,7 @@ vi.mock('../providers', () => ({
 
 import {
 	PLAYLIST_SIZE,
+	fillableCount,
 	finalizeTracks,
 	resolveSpotifyTracksToRefs,
 	scoreTracks,
@@ -85,6 +86,41 @@ describe('finalizeTracks', () => {
 		expect(tracks.filter((t) => t.externalId.startsWith('rare'))).toHaveLength(30);
 		expect(tracks[0].externalId.startsWith('easy')).toBe(true);
 		expect(tracks[1].externalId.startsWith('rare')).toBe(true);
+	});
+
+	it('fills gaps with below-cutoff tracks only after every passing track, without counting them as enough', async () => {
+		const refs = [
+			...Array.from({ length: 60 }, (_, i) => ref(`fill${i}`, 0.99, { fillIn: true })),
+			...Array.from({ length: 80 }, (_, i) => ref(`pass${i}`, 0.5)),
+		];
+		const { tracks } = await finalizeTracks(refs, { quotaExhausted: false });
+
+		expect(tracks).toHaveLength(PLAYLIST_SIZE);
+		expect(tracks.slice(0, 80).every((t) => t.externalId.startsWith('pass'))).toBe(true);
+		expect(fillableCount(refs)).toBe(80);
+	});
+
+	it('keeps the fast/slow split, using fill-ins only for the pace that runs short', async () => {
+		const refs = [
+			...Array.from({ length: 60 }, (_, i) => ref(`fast${i}`, 0.5, { pace: 'fast' })),
+			...Array.from({ length: 30 }, (_, i) => ref(`slow${i}`, 0.5, { pace: 'slow' })),
+			...Array.from({ length: 40 }, (_, i) =>
+				ref(`fillslow${i}`, 0.99, { pace: 'slow', fillIn: true }),
+			),
+			...Array.from({ length: 40 }, (_, i) =>
+				ref(`fillfast${i}`, 0.99, { pace: 'fast', fillIn: true }),
+			),
+		];
+		const { tracks } = await finalizeTracks(refs, {
+			quotaExhausted: false,
+			paceMix: { fast: 50 },
+		});
+		const ids = tracks.map((t) => t.externalId);
+
+		expect(ids.filter((id) => id.startsWith('fast'))).toHaveLength(50);
+		expect(ids.filter((id) => id.startsWith('slow'))).toHaveLength(30);
+		expect(ids.filter((id) => id.startsWith('fillslow'))).toHaveLength(20);
+		expect(ids.some((id) => id.startsWith('fillfast'))).toBe(false);
 	});
 
 	it('fails with the YouTube quota message when the quota left too few songs', async () => {

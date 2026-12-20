@@ -94,13 +94,13 @@ const VECTOR_COLUMNS = ['embedding', '"clapEmbedding"', '"mertEmbedding"'];
 function songColumns({
 	alias,
 	vectors = false,
-}: { alias?: string; vectors?: boolean } = {}) {
+}: { alias?: string; vectors?: boolean | 'lyrics' } = {}) {
 	const prefix = alias ? `${alias}.` : '';
+	const vectorColumns =
+		vectors === 'lyrics' ? ['embedding'] : vectors ? VECTOR_COLUMNS : [];
 	return [
 		...SONG_COLUMNS.map((column) => `${prefix}${column}`),
-		...(vectors
-			? VECTOR_COLUMNS.map((column) => `${prefix}${column}::text AS ${column}`)
-			: []),
+		...vectorColumns.map((column) => `${prefix}${column}::text AS ${column}`),
 	].join(', ');
 }
 
@@ -412,6 +412,37 @@ export async function getSong(
 		externalId,
 	);
 	return row[0] ?? null;
+}
+
+export type LeanSong = Song & { embedding: string | number[] | null };
+
+/** Songs by external id, without the audio vectors: those load separately for the few tracks that reach audio. */
+export async function getSongsByExternalIds(
+	externalIds: string[],
+	provider: ProviderName = 'spotify',
+): Promise<LeanSong[]> {
+	const safeIds = externalIds.filter((id) => isSafeExternalId(id));
+	if (safeIds.length === 0) return [];
+
+	return prisma.$queryRawUnsafe<LeanSong[]>(
+		`SELECT ${songColumns({ vectors: 'lyrics' })}
+     FROM "Song"
+     WHERE "${idColumn(provider)}" = ANY($1::text[])`,
+		safeIds,
+	);
+}
+
+export async function getStoredAudioEmbeddings(songIds: string[]): Promise<
+	{ id: string; clapEmbedding: string | null; mertEmbedding: string | null }[]
+> {
+	if (songIds.length === 0) return [];
+
+	return prisma.$queryRawUnsafe(
+		`SELECT id, "clapEmbedding"::text AS "clapEmbedding", "mertEmbedding"::text AS "mertEmbedding"
+     FROM "Song"
+     WHERE id = ANY($1::text[])`,
+		songIds,
+	);
 }
 
 export type SongThemesInput = {

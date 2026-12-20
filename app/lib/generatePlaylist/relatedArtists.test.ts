@@ -19,6 +19,7 @@ vi.mock('../genres/pool', () => ({ fetchGenreArtistGroups: async () => [] }));
 vi.mock('./shared', () => ({
 	PLAYLIST_SIZE: 100,
 	RESOLVE_HEADROOM: 20,
+	LYRIC_SCORING_CONCURRENCY: 25,
 	createAbortGuard: () => () => {},
 	fillableCount: (refs: unknown[]) => refs.length,
 	scoreTracks: mocks.scoreTracks,

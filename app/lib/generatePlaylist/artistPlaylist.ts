@@ -1,4 +1,4 @@
-'use server';
+﻿'use server';
 
 import { formatApiError } from '../utils';
 import { getProvider } from '../providers';
@@ -14,6 +14,7 @@ import {
 	resolveSpotifyTracksToRefs,
 	scoreTracks,
 	selectForResolve,
+	LYRIC_SCORING_CONCURRENCY,
 	titleKey,
 	uniqueSongs,
 	type CandidateTrack,
@@ -121,7 +122,7 @@ export async function generateArtistPlaylist(
 				albumName: t.albumName,
 				releaseYear: t.releaseYear,
 			}));
-		const pLimitInstance = pLimit(15);
+		const pLimitInstance = pLimit(LYRIC_SCORING_CONCURRENCY);
 		const scoredTracks = await scoreTracks(
 			newTracks,
 			seedEmbeddings,

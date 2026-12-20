@@ -14,12 +14,13 @@ import {
 	syncAudioEmbeddings,
 	type AudioEmbeddableRow,
 } from '../audio/persist';
-import { passesAudioCutoff, scoreAudioAgainstSeeds } from '../audio/similarity';
+import { scoreAudioAgainstSeeds } from '../audio/similarity';
 import {
 	CUTOFF,
 	byRankDesc,
 	keepInYearRange,
 	keepMatchingThemes,
+	markFillIns,
 	parseEmbedding,
 	scoreAgainstSeeds,
 	titleKey,
@@ -120,11 +121,7 @@ async function scoreDbMatches(
 			fromDb: true,
 		}));
 
-	const ranked = (
-		enforceAudioCutoff
-			? scored.filter((m) => passesAudioCutoff(m.audioScore))
-			: scored
-	).sort(byRankDesc);
+	const ranked = markFillIns(scored, enforceAudioCutoff).sort(byRankDesc);
 
 	return uniqueSongs(
 		ranked,

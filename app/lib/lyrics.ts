@@ -9,6 +9,9 @@ import { deriveThemes, DERIVE_VERSION } from './themes/derive';
 import { QUESTION_VERSIONS } from './themes/questions';
 import { cleanMusicMetadata, isLRCLibResult } from './utils';
 
+// hits come back in under 3s; lyrics.ovh takes ~6s just to say it has nothing
+const LYRICS_TIMEOUT_MS = 3_000;
+
 function filterBestPlainTrack(
 	results: LRCLibResult[] | null,
 	targetArtist: string,
@@ -72,6 +75,7 @@ async function getLyrics(
 		const url = `https://lrclib.net/api/search?q=${encodeURIComponent(artist.toLocaleLowerCase())}+${encodeURIComponent(track.toLocaleLowerCase())}`;
 		const { data } = await axios.get<unknown>(url, {
 			headers: { 'User-Agent': 'hearitfresh/1.0' },
+			timeout: LYRICS_TIMEOUT_MS,
 			signal,
 		});
 
@@ -96,7 +100,7 @@ async function getLyricsOvh(
 
 		const { data } = await axios.get<unknown>(
 			`https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(track)}`,
-			{ signal },
+			{ timeout: LYRICS_TIMEOUT_MS, signal },
 		);
 
 		if (
