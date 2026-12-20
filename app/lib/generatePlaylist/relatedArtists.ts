@@ -186,7 +186,7 @@ export async function expandWithRelatedArtists({
 				throwIfAborted();
 
 				const aiTracks = ((await getAllTracks(
-					albums as string[],
+					albums,
 					2,
 					true,
 					signal,

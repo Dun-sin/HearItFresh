@@ -475,13 +475,16 @@ export type AlbumLookupOptions = {
 	yearRange?: YearRange;
 };
 
+/** A release to pull tracks from; `artistIds` limits it to tracks those artists are on. */
+export type AlbumPick = { id: string; artistIds?: string[] };
+
 export async function getArtistAlbumsById(
 	artistId: string,
 	artistName: string,
 	artistsLength: number,
 	signal?: AbortSignal,
 	{ maxAlbumsPerArtist, yearRange }: AlbumLookupOptions = {},
-): Promise<string[]> {
+): Promise<AlbumPick[]> {
 	const maxAlbums =
 		maxAlbumsPerArtist ??
 		(artistsLength >= 20
@@ -494,7 +497,7 @@ export async function getArtistAlbumsById(
 			() =>
 				spotifyApi.getArtistAlbums(artistId, {
 					limit: 50,
-					include_groups: 'album,single',
+					include_groups: 'album,single,appears_on',
 				}),
 			signal,
 		);
@@ -503,40 +506,25 @@ export async function getArtistAlbumsById(
 			inYearRange(yearFromReleaseDate(item.release_date), yearRange),
 		);
 
-		const albums = deduplicated.filter((item) => item.album_type === 'album');
-		const singles = deduplicated.filter((item) => item.album_type === 'single');
+		const appearsOn = (item: (typeof deduplicated)[number]) =>
+			(item as { album_group?: string }).album_group === 'appears_on';
 
-		const pickedAlbums = shuffle(albums).slice(
-			0,
-			Math.min(maxAlbums, albums.length),
-		);
-
-		// Each full album yields up to 2 tracks in getAllTracks. For any unfilled
-		// album slots, top up with singles: 2 one-track singles = 1 album slot
-		// (or 1 multi-track EP = 1 album slot) so the track pool isn't cut short.
-		const remainingSlots = maxAlbums - pickedAlbums.length;
-		if (remainingSlots <= 0 || singles.length === 0) {
-			return pickedAlbums.map((item) => item.id);
+		// getAllTracks takes up to 2 tracks per release; the artist is usually on one track of a release they appear on
+		const wantedTracks = maxAlbums * 2;
+		const picked: AlbumPick[] = [];
+		let trackYield = 0;
+		for (const release of shuffle(deduplicated)) {
+			if (trackYield >= wantedTracks) break;
+			if (appearsOn(release)) {
+				picked.push({ id: release.id, artistIds: [artistId] });
+				trackYield += 1;
+			} else {
+				picked.push({ id: release.id });
+				trackYield += Math.min(release.total_tracks ?? 1, 2);
+			}
 		}
 
-		const pickedAlbumTitles = new Set(
-			pickedAlbums.map((a) => normalizeAlbumTitle(a.name)),
-		);
-		const candidateSingles = shuffle(
-			singles.filter((s) => !pickedAlbumTitles.has(normalizeAlbumTitle(s.name))),
-		);
-
-		const neededTracks = remainingSlots * 2;
-		const pickedSingles: typeof singles = [];
-		let singleTrackYield = 0;
-
-		for (const single of candidateSingles) {
-			if (singleTrackYield >= neededTracks) break;
-			pickedSingles.push(single);
-			singleTrackYield += Math.min(single.total_tracks ?? 1, 2);
-		}
-
-		return [...pickedAlbums, ...pickedSingles].map((item) => item.id);
+		return picked;
 	} catch (err: any) {
 		if (signal?.aborted) throw err;
 		console.error(
@@ -551,7 +539,7 @@ export async function getArtistsAlbums(
 	artistsLength: number,
 	signal?: AbortSignal,
 	options?: AlbumLookupOptions,
-): Promise<string[]> {
+): Promise<AlbumPick[]> {
 	let resolved: ResolvedSpotifyArtist | null;
 	try {
 		resolved = await resolveSpotifyArtist(artist, signal);
@@ -648,12 +636,20 @@ export async function getTrackReleaseYears(
 }
 
 export async function getTracks(
-	albums: string[],
+	albums: (string | AlbumPick)[],
 	signal?: AbortSignal,
 ): Promise<trackTypes | { isError: boolean; err: any }> {
 	const albumTracks: singleTrack[] = [];
 	const singleTracks: singleTrack[] = [];
-	const subArrays = convertToSubArray(albums);
+	const onlyArtists = new Map<string, Set<string>>();
+	for (const album of albums) {
+		if (typeof album !== 'string' && album.artistIds?.length) {
+			onlyArtists.set(album.id, new Set(album.artistIds));
+		}
+	}
+	const subArrays = convertToSubArray(
+		albums.map((album) => (typeof album === 'string' ? album : album.id)),
+	);
 	const normalizeTrackKey = (name: string, artistName: string) =>
 		`${cleanMusicMetadata(name).toLowerCase().trim()}|${cleanMusicMetadata(artistName).toLowerCase().trim()}`;
 
@@ -677,8 +673,10 @@ export async function getTracks(
 				if (!item?.tracks?.items) return;
 				const dest =
 					item.album_type === 'single' ? singleTracks : albumTracks;
+				const only = onlyArtists.get(item.id);
 				item.tracks.items.forEach((track) => {
 					if (!track || isAlternateVersion(track.name)) return;
+					if (only && !track.artists?.some((artist) => only.has(artist.id))) return;
 					dest.push({
 						name: track.name,
 						albumName: item.name,

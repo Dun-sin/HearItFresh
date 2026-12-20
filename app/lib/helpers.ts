@@ -6,6 +6,7 @@ import {
 	ResolvedSpotifyArtist,
 	isPopularArtistByFollowers,
 	type AlbumLookupOptions,
+	type AlbumPick,
 } from './spotify';
 import { hasYearRange } from './releaseYear/range';
 import { hasActiveThemeFilter } from './themes/filter';
@@ -267,7 +268,7 @@ export const getEveryAlbum = async (
 	signal?: AbortSignal,
 	options: AlbumLookupOptions = {},
 	attempt = 0,
-): Promise<string[]> => {
+): Promise<AlbumPick[]> => {
 	if (signal?.aborted) throw new Error('Aborted');
 
 	const limit = pLimit(ALBUM_LOOKUP_CONCURRENCY);
@@ -298,13 +299,25 @@ export const getEveryAlbum = async (
 		);
 	}
 
-	const albums = shuffle([
-		...new Set(
-			results.flatMap((result) =>
-				result.status === 'fulfilled' ? result.value : [],
-			),
+	// null: every track on the release is wanted
+	const byId = new Map<string, Set<string> | null>();
+	for (const result of results) {
+		if (result.status !== 'fulfilled') continue;
+		for (const { id, artistIds } of result.value) {
+			const current = byId.get(id);
+			if (current === null) continue;
+			if (!artistIds?.length) {
+				byId.set(id, null);
+				continue;
+			}
+			byId.set(id, new Set([...(current ?? []), ...artistIds]));
+		}
+	}
+	const albums = shuffle(
+		[...byId].map(([id, artistIds]): AlbumPick =>
+			artistIds ? { id, artistIds: [...artistIds] } : { id },
 		),
-	]).filter((item): item is string => typeof item === 'string');
+	);
 
 	if (
 		albums.length < MIN_USEFUL_ALBUMS &&
@@ -323,7 +336,7 @@ export const getEveryAlbum = async (
 };
 
 export const getAllTracks = async (
-	albums: string[],
+	albums: (string | AlbumPick)[],
 	numTracks: number,
 	returnObjects = false,
 	signal?: AbortSignal,
