@@ -12,7 +12,14 @@ export type PreviewResult = {
 	url: string;
 	source: 'itunes-isrc' | 'deezer-search' | 'itunes-search';
 	isrc?: string | null;
+	/** Apple's genre for the track; only iTunes matches carry one. */
+	genre?: string | null;
 };
+
+const appleGenreOf = (item: any): string | null =>
+	typeof item?.primaryGenreName === 'string' && item.primaryGenreName.trim()
+		? item.primaryGenreName.trim()
+		: null;
 
 const ITUNES_LOOKUP_URL = 'https://itunes.apple.com/us/lookup';
 const ITUNES_SEARCH_URL = 'https://itunes.apple.com/search';
@@ -73,6 +80,7 @@ async function lookupItunesByIsrc(
 		url: match.previewUrl,
 		source: 'itunes-isrc',
 		isrc,
+		genre: appleGenreOf(match),
 	};
 }
 
@@ -152,7 +160,24 @@ async function searchItunesPreview(
 		url: match.previewUrl,
 		source: 'itunes-search',
 		isrc: null,
+		genre: appleGenreOf(match),
 	};
+}
+
+/** Apple's genre for a track, for rows embedded before genres were stored. */
+export async function findAppleGenre(
+	input: PreviewLookupInput,
+	signal?: AbortSignal,
+): Promise<string | null> {
+	try {
+		const byIsrc = input.isrc ? await lookupItunesByIsrc(input.isrc, signal) : null;
+		const match = byIsrc ?? (await searchItunesPreview(input.title, input.artist, 'US', signal));
+		return match?.genre ?? null;
+	} catch (err) {
+		if (signal?.aborted) throw err;
+		console.warn(`Apple genre lookup failed for "${input.title}": ${formatApiError(err)}`);
+		return null;
+	}
 }
 
 /**

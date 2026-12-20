@@ -449,8 +449,11 @@ export type RelatedArtistCandidate = string | ResolvedSpotifyArtist;
 export const artistNameOf = (artist: RelatedArtistCandidate) =>
 	typeof artist === 'string' ? artist : artist.name;
 
-/** Similar artists per seed artist, each list shuffled; fetched once and shared by every round. */
-export type RelatedArtistPool = RelatedArtistCandidate[][];
+/** One shuffled list per source (a seed artist, a genre). */
+export type ArtistGroup = RelatedArtistCandidate[][];
+
+/** Groups (related artists, seed genres, other genres); fetched once and shared by every round. */
+export type RelatedArtistPool = ArtistGroup[];
 
 export async function fetchRelatedArtistPool(
 	artistNames: string[],
@@ -459,8 +462,8 @@ export async function fetchRelatedArtistPool(
 		'isNotPopular' | 'isDifferent' | 'themeFilters' | 'isDifferentSound' | 'yearRange'
 	>,
 	signal?: AbortSignal,
-): Promise<RelatedArtistPool> {
-	const relatedArtistsPerSeed: RelatedArtistPool = [];
+): Promise<ArtistGroup> {
+	const relatedArtistsPerSeed: ArtistGroup = [];
 
 	for (let i = 0; i < artistNames.length; i += 3) {
 		if (signal?.aborted) throw new Error('Aborted');
@@ -479,30 +482,48 @@ export async function fetchRelatedArtistPool(
 	return shuffle(relatedArtistsPerSeed);
 }
 
-/** Round-robins across the seeds' lists, skipping excluded names, until `max` are picked or the pool runs dry. */
+/**
+ * Groups take turns, then the lists inside a group take turns, so a group with
+ * many lists can't crowd out one with few. Skips excluded names; stops at `max`
+ * or when the pool runs dry.
+ */
 export function pickRelatedArtists(
 	pool: RelatedArtistPool,
 	excludedNames: string[],
 	max = 80,
 ): RelatedArtistCandidate[] {
 	const taken = new Set(excludedNames.map((n) => n.toLowerCase()));
-	const lists = pool.map((list) => [...list]);
+	const groups = pool.map((lists) => ({
+		lists: lists.map((list) => [...list]),
+		next: 0,
+	}));
 	const picked: RelatedArtistCandidate[] = [];
 
-	while (picked.length < max && lists.some((list) => list.length > 0)) {
-		for (const list of lists) {
-			if (picked.length >= max) break;
-
+	const takeFrom = (group: (typeof groups)[number]) => {
+		while (group.lists.some((list) => list.length > 0)) {
+			const list = group.lists[group.next++ % group.lists.length];
 			while (list.length > 0) {
 				const candidate = list.shift()!;
 				const name = artistNameOf(candidate).toLowerCase();
 				if (taken.has(name)) continue;
 
 				taken.add(name);
-				picked.push(candidate);
-				break;
+				return candidate;
 			}
 		}
+		return null;
+	};
+
+	while (picked.length < max) {
+		let progressed = false;
+		for (const group of groups) {
+			if (picked.length >= max) break;
+			const candidate = takeFrom(group);
+			if (candidate === null) continue;
+			picked.push(candidate);
+			progressed = true;
+		}
+		if (!progressed) break;
 	}
 
 	return picked;

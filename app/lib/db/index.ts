@@ -15,38 +15,6 @@ import { Song } from '../../generated/prisma';
 import { getProvider, isProviderName } from '../providers';
 import type { AudioFeatures } from '../pace/mix';
 
-function idColumn(provider: ProviderName): 'spotifyId' | 'youtubeId' {
-	return provider === 'youtube' ? 'youtubeId' : 'spotifyId';
-}
-
-/**
- * Guard for ids that get interpolated straight into the raw SQL below (the
- * vector queries can't parameterize these lists). Must allow `-` and `_`:
- * YouTube video ids are base64url, so roughly a third of them contain one,
- * and the old `[a-zA-Z0-9]`-only guard silently dropped those from every
- * embedding lookup — invisible on the Spotify path, whose ids are base62.
- * Still injection-safe: no quotes, semicolons, or backslashes get through.
- */
-function isSafeExternalId(id: string): boolean {
-	return /^[a-zA-Z0-9_-]+$/.test(id);
-}
-
-export const encodeGeneratedSongId = (
-	provider: ProviderName,
-	externalId: string,
-) => `${provider}:${externalId}`;
-
-export const decodeGeneratedSongId = (
-	entry: string,
-): { provider: ProviderName; externalId: string } | null => {
-	const idx = entry.indexOf(':');
-	if (idx <= 0) return null;
-	const provider = entry.slice(0, idx);
-	const externalId = entry.slice(idx + 1);
-	if (provider !== 'spotify' && provider !== 'youtube') return null;
-	return { provider, externalId };
-};
-
 export interface HistoryEntry {
 	text: string;
 	lastUsed: string;
@@ -86,14 +54,92 @@ export type SeedTrackHistory = {
 	image?: string;
 };
 
-async function getStoredHistory(userId: string): Promise<HistoryEntry[]> {
-	const user = await prisma.user.findUnique({ where: { userId } });
-	return (user?.history as unknown as HistoryEntry[] | null) ?? [];
-}
+const APPEND_GENRE = (param: string) =>
+	`genres = CASE
+               WHEN ${param}::text IS NULL OR ${param}::text = ANY(COALESCE(genres, '{}')) THEN genres
+               ELSE array_append(COALESCE(genres, '{}'), ${param}::text)
+             END`;
 
 // kind and generatedPlaylists are derived on read; writing them back would copy every generation into the user row
 const toStoredEntry = ({ kind, generatedPlaylists, ...entry }: HistoryEntry) =>
 	entry;
+const SONG_COLUMNS = [
+	'id',
+	'title',
+	'artist',
+	'album',
+	'lyrics',
+	'summary',
+	'"embeddingVersion"',
+	'"isComplete"',
+	'"createdAt"',
+	'"spotifyId"',
+	'"youtubeId"',
+	'themes',
+	'"themesRaw"',
+	'"themesQuestionVersions"',
+	'"themesDeriveVersion"',
+	'"audioFeatures"',
+	'isrc',
+	'"audioIntensity"',
+	'"audioEmbeddingVersion"',
+	'"releaseYear"',
+	'genres',
+];
+
+// prisma can't deserialize pgvector, so vectors come back as text
+const VECTOR_COLUMNS = ['embedding', '"clapEmbedding"', '"mertEmbedding"'];
+
+/** Song's columns for raw SQL; `alias` prefixes each one for joins. */
+function songColumns({
+	alias,
+	vectors = false,
+}: { alias?: string; vectors?: boolean } = {}) {
+	const prefix = alias ? `${alias}.` : '';
+	return [
+		...SONG_COLUMNS.map((column) => `${prefix}${column}`),
+		...(vectors
+			? VECTOR_COLUMNS.map((column) => `${prefix}${column}::text AS ${column}`)
+			: []),
+	].join(', ');
+}
+
+function idColumn(provider: ProviderName): 'spotifyId' | 'youtubeId' {
+	return provider === 'youtube' ? 'youtubeId' : 'spotifyId';
+}
+
+/**
+ * Guard for ids that get interpolated straight into the raw SQL below (the
+ * vector queries can't parameterize these lists). Must allow `-` and `_`:
+ * YouTube video ids are base64url, so roughly a third of them contain one,
+ * and the old `[a-zA-Z0-9]`-only guard silently dropped those from every
+ * embedding lookup — invisible on the Spotify path, whose ids are base62.
+ * Still injection-safe: no quotes, semicolons, or backslashes get through.
+ */
+function isSafeExternalId(id: string): boolean {
+	return /^[a-zA-Z0-9_-]+$/.test(id);
+}
+
+export const encodeGeneratedSongId = (
+	provider: ProviderName,
+	externalId: string,
+) => `${provider}:${externalId}`;
+
+export const decodeGeneratedSongId = (
+	entry: string,
+): { provider: ProviderName; externalId: string } | null => {
+	const idx = entry.indexOf(':');
+	if (idx <= 0) return null;
+	const provider = entry.slice(0, idx);
+	const externalId = entry.slice(idx + 1);
+	if (provider !== 'spotify' && provider !== 'youtube') return null;
+	return { provider, externalId };
+};
+
+async function getStoredHistory(userId: string): Promise<HistoryEntry[]> {
+	const user = await prisma.user.findUnique({ where: { userId } });
+	return (user?.history as unknown as HistoryEntry[] | null) ?? [];
+}
 
 export async function addUserHistory(
 	userId: string,
@@ -342,11 +388,12 @@ export async function getSong(
 	externalId: string,
 	provider: ProviderName = 'spotify',
 ): Promise<
-	(Song & {
-		embedding: string | number[] | null;
-		clapEmbedding: string | number[] | null;
-		mertEmbedding: string | number[] | null;
-	}) | null
+	| (Song & {
+			embedding: string | number[] | null;
+			clapEmbedding: string | number[] | null;
+			mertEmbedding: string | number[] | null;
+	  })
+	| null
 > {
 	const col = idColumn(provider);
 	const row = await prisma.$queryRawUnsafe<
@@ -358,7 +405,7 @@ export async function getSong(
 			}
 		>
 	>(
-		`SELECT id, title, artist, album, lyrics, summary, embedding::text AS embedding, "embeddingVersion", "isComplete", "createdAt", "spotifyId", "youtubeId", themes, "themesRaw", "themesQuestionVersions", "themesDeriveVersion", "audioFeatures", isrc, "clapEmbedding"::text AS "clapEmbedding", "mertEmbedding"::text AS "mertEmbedding", "audioIntensity", "audioEmbeddingVersion", "releaseYear"
+		`SELECT ${songColumns({ vectors: true })}
      FROM "Song"
      WHERE "${col}" = $1
      LIMIT 1`,
@@ -378,9 +425,6 @@ export type SongEmbeddingInput = {
 	embedding: number[];
 	version: number;
 };
-
-const SONG_RETURNING_COLUMNS =
-	'id, title, artist, album, lyrics, summary, "embeddingVersion", "isComplete", "createdAt", "spotifyId", "youtubeId", themes, "themesRaw", "themesQuestionVersions", "themesDeriveVersion", "audioFeatures", isrc, "audioIntensity", "audioEmbeddingVersion", "releaseYear"';
 
 export async function addSong(
 	songInput: SpotifyTrack,
@@ -402,7 +446,7 @@ export async function addSong(
 			$8::text[], $9::jsonb, $10::jsonb, $11,
 			$12::vector, $13
 		)
-		RETURNING ${SONG_RETURNING_COLUMNS}`,
+		RETURNING ${songColumns()}`,
 		randomUUID(),
 		songInput.title,
 		songInput.artist,
@@ -502,7 +546,7 @@ export async function updateSong(
 	const [updated] = await prisma.$queryRawUnsafe<Song[]>(
 		`UPDATE "Song" SET ${sets.join(', ')}
 		WHERE id = $1
-		RETURNING ${SONG_RETURNING_COLUMNS}`,
+		RETURNING ${songColumns()}`,
 		...params,
 	);
 	return updated;
@@ -558,19 +602,21 @@ export async function setSongAudioEmbeddings(
 		intensity?: { p90_db: number; harshness: number; flux: number } | null;
 		version: number;
 		isrc?: string | null;
+		genre?: string | null;
 	}[],
 ) {
 	if (entries.length === 0) return;
 
 	await prisma.$transaction(
-		entries.map(({ songId, clap, mert, intensity, version, isrc }) =>
+		entries.map(({ songId, clap, mert, intensity, version, isrc, genre }) =>
 			prisma.$executeRawUnsafe(
 				`UPDATE "Song"
          SET "clapEmbedding" = COALESCE($1::vector, "clapEmbedding"),
              "mertEmbedding" = COALESCE($2::vector, "mertEmbedding"),
              "audioIntensity" = COALESCE($3::jsonb, "audioIntensity"),
              "audioEmbeddingVersion" = $4,
-             isrc = COALESCE($5, isrc)
+             isrc = COALESCE($5, isrc),
+             ${APPEND_GENRE('$7')}
          WHERE id = $6`,
 				clap ? `[${clap.join(',')}]` : null,
 				mert ? `[${mert.join(',')}]` : null,
@@ -578,6 +624,23 @@ export async function setSongAudioEmbeddings(
 				version,
 				isrc ?? null,
 				songId,
+				genre ?? null,
+			),
+		),
+	);
+}
+
+export async function addSongGenres(
+	entries: { songId: string; genre: string }[],
+) {
+	if (entries.length === 0) return;
+
+	await prisma.$transaction(
+		entries.map(({ songId, genre }) =>
+			prisma.$executeRawUnsafe(
+				`UPDATE "Song" SET ${APPEND_GENRE('$2')} WHERE id = $1`,
+				songId,
+				genre,
 			),
 		),
 	);
@@ -643,15 +706,8 @@ export async function findSimilarSongs(
       ) ranked
       WHERE rank <= $2
     )
-    SELECT nearest.ord AS "seedIndex", nearest.distance,
-           s.id, s.title, s.artist, s.album, s.lyrics, s."${col}" AS "externalId",
-           s."spotifyId", s.themes, s."themesRaw", s."themesQuestionVersions",
-           s."themesDeriveVersion", s."audioFeatures", s.isrc,
-           s."clapEmbedding"::text AS "clapEmbedding",
-           s."mertEmbedding"::text AS "mertEmbedding",
-           s."audioIntensity",
-           s."audioEmbeddingVersion", s."releaseYear",
-           s.embedding::text AS embedding, s."embeddingVersion"
+    SELECT nearest.ord AS "seedIndex", nearest.distance, s."${col}" AS "externalId",
+           ${songColumns({ alias: 's', vectors: true })}
     FROM nearest JOIN "Song" s ON s.id = nearest.id
     ORDER BY nearest.ord, nearest.rank
   `,

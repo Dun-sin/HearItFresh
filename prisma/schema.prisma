@@ -50,8 +50,10 @@ model Song {
   audioIntensity         Json?
   audioEmbeddingVersion  Int?
   releaseYear            Int?
+  genres                 String[]
 
   @@index([themes], type: Gin)
+  @@index([genres], type: Gin)
 }
 
 model GeneratedPlaylist {

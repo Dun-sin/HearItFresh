@@ -1,5 +1,5 @@
 import pLimit from 'p-limit';
-import { setSongAudioEmbeddings } from '../db';
+import { addSongGenres, setSongAudioEmbeddings } from '../db';
 import { formatApiError } from '../utils';
 import {
 	AUDIO_EMBEDDING_VERSION,
@@ -9,7 +9,7 @@ import {
 	type AudioEmbeddingPair,
 	type AudioIntensity,
 } from './embed';
-import { findAudioPreview } from './preview';
+import { findAppleGenre, findAudioPreview } from './preview';
 
 export type AudioEmbeddableRow = {
 	id: string;
@@ -20,6 +20,7 @@ export type AudioEmbeddableRow = {
 	mertEmbedding?: unknown;
 	audioIntensity?: unknown;
 	audioEmbeddingVersion?: number | null;
+	genres?: string[] | null;
 	/** Set to false for ephemeral sound-only seeds that don't have a Song row in DB yet. */
 	persist?: boolean;
 };
@@ -30,6 +31,7 @@ export type AudioBudget = { remainingMs: number };
 const LOOKUP_BUDGET_MS = 45_000;
 const SEED_WARMUP_BUDGET_MS = 30_000;
 const AUDIO_SYNC_CONCURRENCY = 8;
+const GENRE_LOOKUP_CONCURRENCY = 4;
 
 export const createAudioBudget = (): AudioBudget => ({
 	remainingMs: LOOKUP_BUDGET_MS,
@@ -58,7 +60,7 @@ function cachedPair(row: AudioEmbeddableRow): AudioEmbeddingPair | null {
 	const mert = parseStoredVector(row.mertEmbedding);
 	const intensity = parseAudioIntensity(row.audioIntensity);
 	if (!clap && !mert) return null;
-	return { clap, mert, intensity };
+	return { clap, mert, intensity, genre: row.genres?.[0] ?? null };
 }
 
 type PersistableEmbedding = {
@@ -68,20 +70,25 @@ type PersistableEmbedding = {
 	intensity?: AudioIntensity | null;
 	version: number;
 	isrc?: string | null;
+	genre?: string | null;
 };
 
 async function embedRow(
 	row: AudioEmbeddableRow,
 	signal: AbortSignal,
-): Promise<{ pair: AudioEmbeddingPair; persist: PersistableEmbedding | null } | null> {
+): Promise<{
+	pair: AudioEmbeddingPair;
+	persist: PersistableEmbedding | null;
+} | null> {
 	const preview = await findAudioPreview(
 		{ title: row.title, artist: row.artist, isrc: row.isrc },
 		signal,
 	);
 	if (!preview || signal.aborted) return null;
 
-	const pair = await embedAudioPreview(preview.url, signal);
-	if (!pair) return null;
+	const embedded = await embedAudioPreview(preview.url, signal);
+	if (!embedded) return null;
+	const pair = { ...embedded, genre: preview.genre ?? row.genres?.[0] ?? null };
 
 	return {
 		pair,
@@ -95,6 +102,7 @@ async function embedRow(
 						intensity: pair.intensity ?? null,
 						version: AUDIO_EMBEDDING_VERSION,
 						isrc: preview.isrc ?? row.isrc ?? null,
+						genre: preview.genre ?? null,
 					},
 	};
 }
@@ -106,6 +114,42 @@ async function persistEmbeddings(entries: PersistableEmbedding[]) {
 	} catch (err) {
 		console.error(
 			`Failed to store audio embeddings for ${entries.length} songs: ${formatApiError(err)}`,
+		);
+	}
+}
+
+/** Fills in Apple's genre on seed pairs that were embedded before genres were stored. */
+export async function fillMissingGenres(
+	rows: AudioEmbeddableRow[],
+	pairs: Map<string, AudioEmbeddingPair | null>,
+	signal?: AbortSignal,
+): Promise<void> {
+	const limit = pLimit(GENRE_LOOKUP_CONCURRENCY);
+	const found: { songId: string; genre: string }[] = [];
+
+	await Promise.all(
+		rows.map((row) =>
+			limit(async () => {
+				const pair = pairs.get(row.id);
+				if (!pair || pair.genre || signal?.aborted) return;
+
+				const genre = await findAppleGenre(
+					{ title: row.title, artist: row.artist, isrc: row.isrc },
+					signal,
+				);
+				if (!genre) return;
+				pair.genre = genre;
+				if (row.persist !== false) found.push({ songId: row.id, genre });
+			}),
+		),
+	);
+
+	if (found.length === 0) return;
+	try {
+		await addSongGenres(found);
+	} catch (err) {
+		console.error(
+			`Failed to store genres for ${found.length} seeds: ${formatApiError(err)}`,
 		);
 	}
 }

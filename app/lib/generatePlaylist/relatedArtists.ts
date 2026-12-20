@@ -36,6 +36,7 @@ import type { PaceBudget } from '../pace/reccobeats';
 import type { AudioEmbeddingPair } from '../audio/embed';
 import type { AudioBudget } from '../audio/persist';
 import { hasSoundMix } from '../audio/similarity';
+import { fetchGenreArtistGroups } from '../genres/pool';
 
 type FetchLimits = { maxArtists: number; albumsPerArtist?: number };
 
@@ -145,11 +146,19 @@ export async function expandWithRelatedArtists({
 		throwIfAborted();
 
 		try {
-			const pool = (artistPool ??= await fetchRelatedArtistPool(
-				targetArtists,
-				options,
-				signal,
-			));
+			if (!artistPool) {
+				const [related, genreGroups] = await Promise.all([
+					fetchRelatedArtistPool(targetArtists, options, signal),
+					fetchGenreArtistGroups({
+						seeds: seedAudioEmbeddings,
+						ignoreGenre: options?.ignoreGenre,
+						isNotPopular: options?.isNotPopular,
+						signal,
+					}),
+				]);
+				artistPool = [related, ...genreGroups];
+			}
+			const pool = artistPool;
 			throwIfAborted();
 
 			const newTracks: CandidateTrack[] = [];

@@ -16,6 +16,8 @@ export type AudioEmbeddingPair = {
 	clap: number[] | null;
 	mert: number[] | null;
 	intensity?: AudioIntensity | null;
+	/** Apple's genre for the track, when known. */
+	genre?: string | null;
 };
 
 export function parseAudioIntensity(value: unknown): AudioIntensity | null {

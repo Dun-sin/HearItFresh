@@ -20,6 +20,8 @@ const genreFile = file as GenreVectorsFile;
 export const GENRES_VERSION = genreFile.version;
 export const GENRES: readonly GenreVector[] = genreFile.genres;
 
+export const GENRE_MIN_SCORE = 0.25;
+
 export const hasGenreVectors = () => GENRES.length > 0;
 
 /** Every genre scored against a song's CLAP audio vector, best first. */

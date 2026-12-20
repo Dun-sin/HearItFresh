@@ -17,10 +17,13 @@ const NON_MUSIC_GENRES = new Set([
 	'karaoke',
 	'sound effects',
 	'audiobooks',
+	'fiction',
+	'nonfiction',
+	'podcasts',
 ]);
 
 const JUNK_NAME =
-	/\b(type beats?|instrumentals?|karaoke|tribute|covers?|lullab(y|ies)|workout|fitness|sergeant|field recordings?|sound effects|meditation|relaxing|sleep|study|white noise|playlist|hits|various artists)\b/i;
+	/\b(type beats?|beats|instrumentals?|karaoke|tribute|covers?|lullab(y|ies)|workout|fitness|sergeant|field recordings?|sound effects|meditation|relaxing|sleep|study|white noise|playlist|hits|hub|various artists|traditional|anonymous)\b/i;
 
 const cache = new Map<string, { at: number; artists: string[] }>();
 const cooldown = createCooldown();
@@ -45,21 +48,34 @@ const bareName = (text: string) =>
 		.replace(/ /g, '')
 		.replace(/s$/, '');
 
-export function keepRealArtists(genre: string, results: ItunesArtist[]): string[] {
-	const genreKey = bareName(genre);
+// a name built on the genre's own words is almost always a label, channel or parody
+const namedAfterGenre = (name: string, genre: string) => {
+	const nameWords = new Set(normalize(name).split(' ').map(bareName));
+	const genreWords = normalize(genre).split(' ').map(bareName).filter((w) => w.length > 2);
+	return (
+		bareName(name) === bareName(genre) ||
+		genreWords.some((word) => nameWords.has(word) || bareName(name) === word)
+	);
+};
+
+export function keepRealArtists(
+	genre: string,
+	results: ItunesArtist[],
+	{ exactGenre = false }: { exactGenre?: boolean } = {},
+): string[] {
 	const seen = new Set<string>();
 
 	return results.flatMap((result) => {
 		const name = result.artistName?.trim();
 		if (!name) return [];
 		if (result.artistType && result.artistType !== 'Artist') return [];
-		if (NON_MUSIC_GENRES.has(result.primaryGenreName?.toLowerCase() ?? '')) {
-			return [];
-		}
+		const primaryGenre = result.primaryGenreName?.toLowerCase() ?? '';
+		if (NON_MUSIC_GENRES.has(primaryGenre)) return [];
+		if (exactGenre && primaryGenre !== genre.toLowerCase()) return [];
 
 		const key = normalize(name);
 		if (!key || seen.has(key)) return [];
-		if (bareName(name) === genreKey) return [];
+		if (namedAfterGenre(name, genre)) return [];
 		if (JUNK_NAME.test(name)) return [];
 
 		seen.add(key);
@@ -67,12 +83,17 @@ export function keepRealArtists(genre: string, results: ItunesArtist[]): string[
 	});
 }
 
-/** Artists Apple files under a genre, junk filtered out; cached per process. */
+/**
+ * Artists Apple files under a genre, junk filtered out; cached per process.
+ * `exactGenre` is for Apple's own genre names: only artists whose main genre is
+ * that one, since broad ones also match producers and writers.
+ */
 export async function getGenreArtists(
 	genre: string,
 	signal?: AbortSignal,
+	{ exactGenre = false }: { exactGenre?: boolean } = {},
 ): Promise<string[]> {
-	const cacheKey = normalize(genre);
+	const cacheKey = `${exactGenre ? 'apple:' : ''}${normalize(genre)}`;
 	const hit = cache.get(cacheKey);
 	if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.artists;
 
@@ -99,7 +120,7 @@ export async function getGenreArtists(
 		},
 	);
 
-	const artists = keepRealArtists(genre, data?.results ?? []);
+	const artists = keepRealArtists(genre, data?.results ?? [], { exactGenre });
 
 	if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value!);
 	cache.set(cacheKey, { at: Date.now(), artists });

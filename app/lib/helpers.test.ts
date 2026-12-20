@@ -5,7 +5,23 @@ import {
 	extractPlaylistId,
 	extractYoutubePlaylistId,
 	isSpotifyPlaylistPermissionError,
+	pickRelatedArtists,
 } from './helpers';
+
+describe('pickRelatedArtists', () => {
+	it('gives each group equal turns however many lists it has', () => {
+		const related = Array.from({ length: 5 }, (_, seed) =>
+			Array.from({ length: 10 }, (_, i) => `related-${seed}-${i}`),
+		);
+		const genre = [Array.from({ length: 10 }, (_, i) => `genre-${i}`)];
+
+		const picked = pickRelatedArtists([related, genre], ['genre-0'], 10) as string[];
+
+		expect(picked.filter((a) => a.startsWith('genre'))).toHaveLength(5);
+		expect(picked).not.toContain('genre-0');
+		expect(new Set(picked.filter((a) => a.startsWith('related')).map((a) => a.split('-')[1])).size).toBe(5);
+	});
+});
 
 describe('detectPlaylistProvider', () => {
 	it('accepts Spotify and YouTube / YouTube Music playlist links', () => {

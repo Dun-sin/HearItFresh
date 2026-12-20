@@ -43,6 +43,7 @@ import type { AudioEmbeddingPair } from '../audio/embed';
 import {
 	createAudioBudget,
 	createAudioQueue,
+	fillMissingGenres,
 	syncAudioEmbeddings,
 	type AudioBudget,
 	type AudioEmbeddableRow,
@@ -325,6 +326,7 @@ export async function prepareSeedEmbeddings(
 	});
 
 	const syncedAudio = await syncAudioEmbeddings(soundRows, audioBudget, signal);
+	await fillMissingGenres(soundRows, syncedAudio, signal);
 	const seedAudioEmbeddings = [...syncedAudio.values()].filter(
 		(pair): pair is AudioEmbeddingPair => Boolean(pair && (pair.mert || pair.clap)),
 	);

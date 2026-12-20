@@ -12,9 +12,10 @@ vi.mock('../helpers', () => ({
 	getEveryAlbum: mocks.getEveryAlbum,
 	getAllTracks: mocks.getAllTracks,
 	artistNameOf: (a: string) => a,
-	pickRelatedArtists: (pool: string[][], excluded: string[], max = 80) =>
-		pool.flat().filter((a) => !excluded.includes(a)).slice(0, max),
+	pickRelatedArtists: (pool: string[][][], excluded: string[], max = 80) =>
+		pool.flat(2).filter((a) => !excluded.includes(a)).slice(0, max),
 }));
+vi.mock('../genres/pool', () => ({ fetchGenreArtistGroups: async () => [] }));
 vi.mock('./shared', () => ({
 	PLAYLIST_SIZE: 100,
 	RESOLVE_HEADROOM: 20,
