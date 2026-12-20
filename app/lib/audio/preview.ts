@@ -131,36 +131,50 @@ async function lookupDeezerByIsrc(
 	return { url: data.preview, isrc };
 }
 
+// "(feat. X)", "[Live]" and "- Remastered 2011" make Deezer's exact-field search miss the song
+const searchableTitle = (title: string) =>
+	title
+		.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+		.replace(/\s+-\s+.*$/, '')
+		.replace(/"/g, '')
+		.replace(/\s+/g, ' ')
+		.trim() || title.replace(/"/g, '').trim();
+
 async function searchDeezerPreview(
 	title: string,
 	artist: string,
 	signal?: AbortSignal,
 ): Promise<PreviewResult | null> {
-	const cleanTitle = title.replace(/"/g, '').trim();
+	const cleanTitle = searchableTitle(title);
 	const cleanArtist = artist.replace(/"/g, '').trim();
-	const query = `track:"${cleanTitle}" artist:"${cleanArtist}"`;
+	const queries = [
+		`track:"${cleanTitle}" artist:"${cleanArtist}"`,
+		`${cleanArtist} ${cleanTitle}`,
+	];
 
-	const data = await deezerGet(
-		DEEZER_SEARCH_URL,
-		{ q: query, limit: 5 },
-		'Deezer preview search',
-		signal,
-	);
+	for (const query of queries) {
+		const data = await deezerGet(
+			DEEZER_SEARCH_URL,
+			{ q: query, limit: 5 },
+			'Deezer preview search',
+			signal,
+		);
 
-	const items: any[] = data?.data ?? [];
-	const match = items.find(
-		(item) =>
-			typeof item?.preview === 'string' &&
-			item.preview &&
-			matchesTrack(title, artist, item?.title, item?.artist?.name),
-	);
-
-	if (!match) return null;
-
-	return {
-		url: match.preview,
-		isrc: typeof match.isrc === 'string' ? match.isrc : null,
-	};
+		const items: any[] = data?.data ?? [];
+		const match = items.find(
+			(item) =>
+				typeof item?.preview === 'string' &&
+				item.preview &&
+				matchesTrack(title, artist, item?.title, item?.artist?.name),
+		);
+		if (match) {
+			return {
+				url: match.preview,
+				isrc: typeof match.isrc === 'string' ? match.isrc : null,
+			};
+		}
+	}
+	return null;
 }
 
 async function searchItunesPreview(
@@ -173,7 +187,7 @@ async function searchItunesPreview(
 		withRetry(
 			() =>
 				axios.get(ITUNES_SEARCH_URL, {
-					params: { term: `${artist} ${title}`, entity: 'song', country, limit: 5 },
+					params: { term: `${artist} ${searchableTitle(title)}`, entity: 'song', country, limit: 5 },
 					timeout: REQUEST_TIMEOUT_MS,
 					signal,
 				}),
