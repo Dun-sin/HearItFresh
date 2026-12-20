@@ -1,3 +1,10 @@
+# [1.83.0](https://github.com/Dun-sin/HearItFresh/compare/v1.82.0...v1.83.0) (2026-12-20)
+
+
+### Features
+
+* enhance Spotify artist caching and embedding process ([6a8b098](https://github.com/Dun-sin/HearItFresh/commit/6a8b0982020938b69dde54d28a4b31f65dc158a7))
+
 # [1.82.0](https://github.com/Dun-sin/HearItFresh/compare/v1.81.0...v1.82.0) (2026-12-20)
 
 
