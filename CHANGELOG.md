@@ -1,3 +1,11 @@
+# [1.80.0](https://github.com/Dun-sin/HearItFresh/compare/v1.79.0...v1.80.0) (2026-12-20)
+
+
+### Features
+
+* enhance album handling with AlbumPick type and related track filtering ([0cd0459](https://github.com/Dun-sin/HearItFresh/commit/0cd0459cd0d29f6f0563a30a5727412adc473243))
+* implement iTunes rate limiting handling and enhance audio preview retrieval ([5c20ff9](https://github.com/Dun-sin/HearItFresh/commit/5c20ff9bfdcd3b22301323011c24e93ced049e7d))
+
 # [1.79.0](https://github.com/Dun-sin/HearItFresh/compare/v1.78.0...v1.79.0) (2026-12-20)
 
 
