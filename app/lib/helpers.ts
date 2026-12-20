@@ -357,28 +357,16 @@ export const getAllTracks = async (
 		`getTracks returned total ${tracks.length} tracks across all albums`,
 	);
 
-	// arrange the tracks into sub arrays based on album + artist
-	const subTracks = tracks.reduce((acc: trackTypes[], item) => {
-		const found = acc.find(
-			(arr) =>
-				arr[0].albumName === item.albumName &&
-				arr[0].artistName === item.artistName,
-		);
-		if (found) {
-			found.push(item);
-		} else {
-			acc.push([item]);
-		}
-		return acc;
-	}, []);
-
-	const removeEmptyObjects = subTracks.map((subArr) =>
-		subArr.filter((obj) => Object.keys(obj).length !== 0),
-	);
-
-	// get two random track from each sub array
+	// per release, not per lead artist: a soundtrack credits a different artist on most tracks
+	const byRelease = new Map<string, trackTypes>();
+	for (const item of tracks) {
+		if (Object.keys(item).length === 0) continue;
+		const key = item.albumId ?? `${item.albumName}|${item.artistName}`;
+		byRelease.set(key, [...(byRelease.get(key) ?? []), item]);
+	}
+	// get two random track from each release
 	const result: trackTypes = [];
-	removeEmptyObjects.forEach((subarray) => {
+	byRelease.forEach((subarray) => {
 		for (let i = 0; i < numTracks; i++) {
 			const randomIndex = Math.floor(Math.random() * subarray.length);
 			const randomTrack = subarray.splice(randomIndex, 1)[0];

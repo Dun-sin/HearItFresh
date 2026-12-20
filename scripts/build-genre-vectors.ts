@@ -15,6 +15,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { embedClapTexts } from '../app/lib/audio/embed';
 import { getGenreArtists } from '../app/lib/genres/itunes';
+import { isItunesBlocked } from '../app/lib/itunesGate';
 import {
 	CLAP_GENRE_MODEL,
 	GENRE_PROMPT,
@@ -88,7 +89,12 @@ async function validateWithItunes(
 
 	for (const [i, candidate] of candidates.entries()) {
 		try {
-			const artists = await getGenreArtists(candidate.name);
+			while (isItunesBlocked()) await sleep(5_000);
+			let artists = await getGenreArtists(candidate.name);
+			while (isItunesBlocked()) {
+				await sleep(5_000);
+				if (!isItunesBlocked()) artists = await getGenreArtists(candidate.name);
+			}
 			const ok = artists.length >= MIN_ITUNES_ARTISTS;
 			console.log(
 				`${ok ? '✓' : '✗'} ${candidate.name}: ${artists.length} artists` +

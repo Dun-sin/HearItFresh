@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { axiosErrors, withRetry } from '../retry';
 import { formatApiError } from '../utils';
+import { blockItunesIfRateLimited, isItunesBlocked } from '../itunesGate';
 
 export type PreviewLookupInput = {
 	title: string;
@@ -10,7 +11,6 @@ export type PreviewLookupInput = {
 
 export type PreviewResult = {
 	url: string;
-	source: 'itunes-isrc' | 'deezer-search' | 'itunes-search';
 	isrc?: string | null;
 	/** Apple's genre for the track; only iTunes matches carry one. */
 	genre?: string | null;
@@ -24,8 +24,21 @@ const appleGenreOf = (item: any): string | null =>
 const ITUNES_LOOKUP_URL = 'https://itunes.apple.com/us/lookup';
 const ITUNES_SEARCH_URL = 'https://itunes.apple.com/search';
 const DEEZER_SEARCH_URL = 'https://api.deezer.com/search';
+const DEEZER_TRACK_URL = 'https://api.deezer.com/track';
 const REQUEST_TIMEOUT_MS = 10_000;
 const RETRYABLE_STATUSES = [429, 500, 502, 503, 504];
+// a rate-limited iTunes is skipped for Deezer, never waited on
+const ITUNES_RETRYABLE_STATUSES = [500, 502, 503, 504];
+
+async function itunesRequest<T>(request: () => Promise<T>): Promise<T | null> {
+	if (isItunesBlocked()) return null;
+	try {
+		return await request();
+	} catch (err) {
+		if (blockItunesIfRateLimited(err)) return null;
+		throw err;
+	}
+}
 
 const normalize = (text: string) =>
 	text
@@ -58,30 +71,64 @@ async function lookupItunesByIsrc(
 	isrc: string,
 	signal?: AbortSignal,
 ): Promise<PreviewResult | null> {
-	const { data } = await withRetry(
-		() =>
-			axios.get(ITUNES_LOOKUP_URL, {
-				params: { isrc },
-				timeout: REQUEST_TIMEOUT_MS,
+	const response = await itunesRequest(() =>
+		withRetry(
+			() =>
+				axios.get(ITUNES_LOOKUP_URL, {
+					params: { isrc },
+					timeout: REQUEST_TIMEOUT_MS,
+					signal,
+				}),
+			{
+				errors: axiosErrors,
+				label: 'iTunes ISRC lookup',
+				retryOn: ITUNES_RETRYABLE_STATUSES,
 				signal,
-			}),
-		{
-			errors: axiosErrors,
-			label: 'iTunes ISRC lookup',
-			retryOn: RETRYABLE_STATUSES,
-			signal,
-		},
+			},
+		),
 	);
+	const data = response?.data;
 
 	const match = (data?.results ?? []).find((r: any) => typeof r?.previewUrl === 'string' && r.previewUrl);
 	if (!match) return null;
 
 	return {
 		url: match.previewUrl,
-		source: 'itunes-isrc',
 		isrc,
 		genre: appleGenreOf(match),
 	};
+}
+
+const DEEZER_QUOTA_ERROR_CODE = 4;
+
+// Deezer reports its 50-per-5s quota as a 200 with an error body
+async function deezerGet(url: string, params: object, label: string, signal?: AbortSignal) {
+	const { data } = await withRetry(
+		async () => {
+			const response = await axios.get(url, { params, timeout: REQUEST_TIMEOUT_MS, signal });
+			if (response.data?.error?.code === DEEZER_QUOTA_ERROR_CODE) {
+				throw Object.assign(new Error('Deezer quota exceeded'), { response: { status: 429 } });
+			}
+			return response;
+		},
+		{ errors: axiosErrors, label, retryOn: RETRYABLE_STATUSES, signal },
+	);
+	return data;
+}
+
+async function lookupDeezerByIsrc(
+	isrc: string,
+	signal?: AbortSignal,
+): Promise<PreviewResult | null> {
+	const data = await deezerGet(
+		`${DEEZER_TRACK_URL}/isrc:${encodeURIComponent(isrc)}`,
+		{},
+		'Deezer ISRC lookup',
+		signal,
+	);
+	if (typeof data?.preview !== 'string' || !data.preview) return null;
+
+	return { url: data.preview, isrc };
 }
 
 async function searchDeezerPreview(
@@ -93,19 +140,11 @@ async function searchDeezerPreview(
 	const cleanArtist = artist.replace(/"/g, '').trim();
 	const query = `track:"${cleanTitle}" artist:"${cleanArtist}"`;
 
-	const { data } = await withRetry(
-		() =>
-			axios.get(DEEZER_SEARCH_URL, {
-				params: { q: query, limit: 5 },
-				timeout: REQUEST_TIMEOUT_MS,
-				signal,
-			}),
-		{
-			errors: axiosErrors,
-			label: 'Deezer preview search',
-			retryOn: RETRYABLE_STATUSES,
-			signal,
-		},
+	const data = await deezerGet(
+		DEEZER_SEARCH_URL,
+		{ q: query, limit: 5 },
+		'Deezer preview search',
+		signal,
 	);
 
 	const items: any[] = data?.data ?? [];
@@ -120,7 +159,6 @@ async function searchDeezerPreview(
 
 	return {
 		url: match.preview,
-		source: 'deezer-search',
 		isrc: typeof match.isrc === 'string' ? match.isrc : null,
 	};
 }
@@ -131,22 +169,24 @@ async function searchItunesPreview(
 	country: 'US' | 'GB',
 	signal?: AbortSignal,
 ): Promise<PreviewResult | null> {
-	const { data } = await withRetry(
-		() =>
-			axios.get(ITUNES_SEARCH_URL, {
-				params: { term: `${artist} ${title}`, entity: 'song', country, limit: 5 },
-				timeout: REQUEST_TIMEOUT_MS,
+	const response = await itunesRequest(() =>
+		withRetry(
+			() =>
+				axios.get(ITUNES_SEARCH_URL, {
+					params: { term: `${artist} ${title}`, entity: 'song', country, limit: 5 },
+					timeout: REQUEST_TIMEOUT_MS,
+					signal,
+				}),
+			{
+				errors: axiosErrors,
+				label: `iTunes preview search (${country})`,
+				retryOn: ITUNES_RETRYABLE_STATUSES,
 				signal,
-			}),
-		{
-			errors: axiosErrors,
-			label: `iTunes preview search (${country})`,
-			retryOn: RETRYABLE_STATUSES,
-			signal,
-		},
+			},
+		),
 	);
 
-	const items: any[] = data?.results ?? [];
+	const items: any[] = response?.data?.results ?? [];
 	const match = items.find(
 		(item) =>
 			typeof item?.previewUrl === 'string' &&
@@ -158,7 +198,6 @@ async function searchItunesPreview(
 
 	return {
 		url: match.previewUrl,
-		source: 'itunes-search',
 		isrc: null,
 		genre: appleGenreOf(match),
 	};
@@ -182,49 +221,34 @@ export async function findAppleGenre(
 
 /**
  * Resolves a 30-second audio preview URL without relying on Spotify's deprecated
- * `preview_url` field. Prefers exact ISRC lookup on iTunes, then queries iTunes US
- * and Deezer in parallel, falling back to iTunes GB for UK/European releases.
+ * `preview_url` field. Deezer goes first (ISRC, then search) because its quota
+ * is far larger; iTunes (ISRC, US, then GB for UK/European releases) is only
+ * the fallback, which keeps it free for genre lookups.
  */
 export async function findAudioPreview(
 	input: PreviewLookupInput,
 	signal?: AbortSignal,
 ): Promise<PreviewResult | null> {
-	if (input.isrc) {
+	const { title, artist, isrc } = input;
+	type Attempt = [label: string, run: () => Promise<PreviewResult | null>];
+	const attempts: Attempt[] = [];
+	if (isrc) attempts.push(['Deezer ISRC lookup', () => lookupDeezerByIsrc(isrc, signal)]);
+	attempts.push(['Deezer preview search', () => searchDeezerPreview(title, artist, signal)]);
+	if (isrc) attempts.push(['iTunes ISRC lookup', () => lookupItunesByIsrc(isrc, signal)]);
+	attempts.push(
+		['iTunes US preview search', () => searchItunesPreview(title, artist, 'US', signal)],
+		['iTunes GB preview search', () => searchItunesPreview(title, artist, 'GB', signal)],
+	);
+
+	for (const [label, attempt] of attempts) {
 		try {
-			const exact = await lookupItunesByIsrc(input.isrc, signal);
-			if (exact) return exact;
+			const match = await attempt();
+			if (match) return { ...match, isrc: match.isrc ?? isrc ?? null };
 		} catch (err) {
 			if (signal?.aborted) throw err;
-			console.warn(
-				`iTunes ISRC lookup failed for "${input.title}" (${input.isrc}): ${formatApiError(err)}`,
-			);
+			console.warn(`${label} failed for "${title}": ${formatApiError(err)}`);
 		}
+		if (signal?.aborted) throw new Error('Aborted');
 	}
-
-	const [itunesUs, deezer] = await Promise.allSettled([
-		searchItunesPreview(input.title, input.artist, 'US', signal),
-		searchDeezerPreview(input.title, input.artist, signal),
-	]);
-	if (signal?.aborted) throw new Error('Aborted');
-
-	const deezerMatch = deezer.status === 'fulfilled' ? deezer.value : null;
-	const itunesUsMatch = itunesUs.status === 'fulfilled' ? itunesUs.value : null;
-
-	if (itunesUsMatch) {
-		return {
-			...itunesUsMatch,
-			isrc: deezerMatch?.isrc ?? itunesUsMatch.isrc,
-		};
-	}
-	if (deezerMatch) return deezerMatch;
-
-	try {
-		return await searchItunesPreview(input.title, input.artist, 'GB', signal);
-	} catch (err) {
-		if (signal?.aborted) throw err;
-		console.warn(
-			`iTunes GB preview lookup failed for "${input.title}": ${formatApiError(err)}`,
-		);
-		return null;
-	}
+	return null;
 }

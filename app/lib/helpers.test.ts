@@ -1,12 +1,39 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ getTracks: vi.fn() }));
+
+vi.mock('./spotify', async (importOriginal) => ({
+	...(await importOriginal<typeof import('./spotify')>()),
+	getTracks: mocks.getTracks,
+}));
 
 import {
+	getAllTracks,
 	detectPlaylistProvider,
 	extractPlaylistId,
 	extractYoutubePlaylistId,
 	isSpotifyPlaylistPermissionError,
 	pickRelatedArtists,
 } from './helpers';
+
+describe('getAllTracks', () => {
+	it('takes 2 songs per release even when each track has a different lead artist', async () => {
+		mocks.getTracks.mockResolvedValue(
+			['HUNTR/X', 'TWICE', 'Saja Boys', 'Rumi', 'EJAE'].map((artistName, i) => ({
+				name: `song-${i}`,
+				albumName: 'Soundtrack',
+				albumId: 'ost',
+				uri: `spotify:track:${i}`,
+				id: `${i}`,
+				artistName,
+			})),
+		);
+
+		const tracks = await getAllTracks(['ost'], 2, true);
+
+		expect(tracks).toHaveLength(2);
+	});
+});
 
 describe('pickRelatedArtists', () => {
 	it('gives each group equal turns however many lists it has', () => {

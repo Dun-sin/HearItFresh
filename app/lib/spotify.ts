@@ -680,6 +680,7 @@ export async function getTracks(
 					dest.push({
 						name: track.name,
 						albumName: item.name,
+						albumId: item.id,
 						uri: track.uri,
 						id: track.id,
 						artistName:

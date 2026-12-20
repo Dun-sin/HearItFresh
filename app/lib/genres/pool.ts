@@ -9,6 +9,15 @@ import { GENRES, hasGenreVectors, rankGenres, GENRE_MIN_SCORE } from './vectors'
 const MAX_APPLE_GENRES = 4;
 const CLAP_GUESSES_PER_SEED = 2;
 const MAX_CLAP_GENRES = 3;
+const MIN_SEEDS_AGREEING = 2;
+// CLAP's most common wrong top guesses in scripts/test-genre-accuracy.ts; Apple's genre still catches real ones
+const UNRELIABLE_CLAP_GENRES = new Set([
+	'k-pop',
+	'j-pop',
+	'contemporary christian',
+	'electropop',
+	'dance pop',
+]);
 const MAX_OTHER_GENRES = 4;
 const ITUNES_CONCURRENCY = 3;
 // each name costs a Spotify search in the follower filter
@@ -32,7 +41,10 @@ export function pickAppleGenres(seeds: AudioEmbeddingPair[]): string[] {
 	return [...tally.values()].sort(byCountThenScore).slice(0, MAX_APPLE_GENRES).map(({ name }) => name);
 }
 
-/** CLAP's best genre guesses across the seeds; often a near miss, so used for exploring only. */
+/**
+ * CLAP's genre guesses that at least two seeds agree on; a lone guess is too
+ * often wrong to spend a genre's worth of artists on. Used for exploring only.
+ */
 export function pickClapGenres(seedClaps: number[][], exclude: string[] = []): string[] {
 	if (!hasGenreVectors()) return [];
 	const excluded = new Set(exclude.map((g) => g.toLowerCase()));
@@ -40,7 +52,10 @@ export function pickClapGenres(seedClaps: number[][], exclude: string[] = []): s
 
 	for (const clap of seedClaps) {
 		for (const { name, score } of rankGenres(clap).slice(0, CLAP_GUESSES_PER_SEED)) {
-			if (score < GENRE_MIN_SCORE || excluded.has(name.toLowerCase())) continue;
+			const key = name.toLowerCase();
+			if (score < GENRE_MIN_SCORE || excluded.has(key) || UNRELIABLE_CLAP_GENRES.has(key)) {
+				continue;
+			}
 			const entry = tally.get(name) ?? { name, count: 0, score: 0 };
 			entry.count++;
 			entry.score += score;
@@ -48,7 +63,11 @@ export function pickClapGenres(seedClaps: number[][], exclude: string[] = []): s
 		}
 	}
 
-	return [...tally.values()].sort(byCountThenScore).slice(0, MAX_CLAP_GENRES).map(({ name }) => name);
+	return [...tally.values()]
+		.filter(({ count }) => count >= MIN_SEEDS_AGREEING)
+		.sort(byCountThenScore)
+		.slice(0, MAX_CLAP_GENRES)
+		.map(({ name }) => name);
 }
 
 /** Random genres outside the seeds' families, one per family, for Ignore genre. */

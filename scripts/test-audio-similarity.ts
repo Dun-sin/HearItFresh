@@ -28,7 +28,6 @@ async function main() {
 	const embedded: Array<{
 		label: string;
 		group: string;
-		previewSource: string;
 		pair: Awaited<ReturnType<typeof embedAudioPreview>>;
 	}> = [];
 
@@ -43,12 +42,11 @@ async function main() {
 			continue;
 		}
 
-		console.log(`✓ Preview (${preview.source}): "${track.title}" — ${track.artist}`);
+		console.log(`✓ Preview: "${track.title}" — ${track.artist}`);
 		const pair = await embedAudioPreview(preview.url);
 		embedded.push({
 			label: `${track.artist} - ${track.title}`,
 			group: track.group,
-			previewSource: preview.source,
 			pair,
 		});
 	}

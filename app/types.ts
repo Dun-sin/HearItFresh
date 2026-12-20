@@ -31,6 +31,7 @@ export type singleTrack = {
 	id: string;
 	artistName: string;
 	releaseYear?: number;
+	albumId?: string;
 };
 
 

@@ -14,10 +14,23 @@ vi.mock('./vectors', () => ({
 		{ name: 'trap', family: 'hip hop', vector: [] },
 	],
 	hasGenreVectors: () => true,
-	rankGenres: () => [{ name: 'shoegaze', family: 'rock', score: 0.4 }],
+	// each "clap" vector lists the genre names CLAP ranks first for that seed
+	rankGenres: (clap: string[]) => clap.map((name) => ({ name, family: 'x', score: 0.4 })),
 }));
 
-import { fetchGenreArtistGroups } from './pool';
+import { fetchGenreArtistGroups, pickClapGenres } from './pool';
+
+describe('pickClapGenres', () => {
+	it('keeps only guesses two seeds agree on, never its usual wrong ones', () => {
+		const seeds = [
+			['k-pop', 'shoegaze'],
+			['k-pop', 'shoegaze'],
+			['post-punk', 'dream pop'],
+		] as unknown as number[][];
+
+		expect(pickClapGenres(seeds)).toEqual(['shoegaze']);
+	});
+});
 
 describe('fetchGenreArtistGroups', () => {
 	it('falls back to no genre groups when iTunes fails, so generation keeps its related artists', async () => {
@@ -25,7 +38,7 @@ describe('fetchGenreArtistGroups', () => {
 
 		await expect(
 			fetchGenreArtistGroups({
-				seeds: [{ clap: [1], mert: null, genre: 'Afrobeats' }],
+				seeds: [{ clap: ['shoegaze'] as unknown as number[], mert: null, genre: 'Afrobeats' }],
 				ignoreGenre: true,
 			}),
 		).resolves.toEqual([]);

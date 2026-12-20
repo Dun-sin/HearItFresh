@@ -1,11 +1,12 @@
 import axios from 'axios';
-import { axiosErrors, createCooldown, withRetry } from '../retry';
+import { axiosErrors, withRetry } from '../retry';
+import { blockItunesIfRateLimited, isItunesBlocked } from '../itunesGate';
 
 const ITUNES_SEARCH_URL = 'https://itunes.apple.com/search';
 const REQUEST_TIMEOUT_MS = 10_000;
-// iTunes answers 403 when it rate-limits
-const RETRYABLE_STATUSES = [403, 429, 500, 502, 503, 504];
-const SEARCH_LIMIT = 50;
+const RETRYABLE_STATUSES = [500, 502, 503, 504];
+// iTunes' max; its ranking puts big names first, so depth is where niche artists are
+const SEARCH_LIMIT = 200;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_LIMIT = 500;
 
@@ -26,7 +27,6 @@ const JUNK_NAME =
 	/\b(type beats?|beats|instrumentals?|karaoke|tribute|covers?|lullab(y|ies)|workout|fitness|sergeant|field recordings?|sound effects|meditation|relaxing|sleep|study|white noise|playlist|hits|hub|various artists|traditional|anonymous)\b/i;
 
 const cache = new Map<string, { at: number; artists: string[] }>();
-const cooldown = createCooldown();
 
 const normalize = (text: string) =>
 	text
@@ -96,29 +96,35 @@ export async function getGenreArtists(
 	const cacheKey = `${exactGenre ? 'apple:' : ''}${normalize(genre)}`;
 	const hit = cache.get(cacheKey);
 	if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.artists;
+	if (isItunesBlocked()) return [];
 
-	const { data } = await withRetry(
-		() =>
-			axios.get(ITUNES_SEARCH_URL, {
-				params: {
-					term: genre,
-					media: 'music',
-					entity: 'musicArtist',
-					attribute: 'genreIndex',
-					limit: SEARCH_LIMIT,
-				},
-				timeout: REQUEST_TIMEOUT_MS,
+	let data: any;
+	try {
+		({ data } = await withRetry(
+			() =>
+				axios.get(ITUNES_SEARCH_URL, {
+					params: {
+						term: genre,
+						media: 'music',
+						entity: 'musicArtist',
+						attribute: 'genreIndex',
+						limit: SEARCH_LIMIT,
+					},
+					timeout: REQUEST_TIMEOUT_MS,
+					signal,
+				}),
+			{
+				errors: axiosErrors,
+				label: `iTunes genre artists (${genre})`,
+				retryOn: RETRYABLE_STATUSES,
+				attempts: 3,
 				signal,
-			}),
-		{
-			errors: axiosErrors,
-			label: `iTunes genre artists (${genre})`,
-			retryOn: RETRYABLE_STATUSES,
-			attempts: 3,
-			signal,
-			cooldown,
-		},
-	);
+			},
+		));
+	} catch (err) {
+		if (blockItunesIfRateLimited(err)) return [];
+		throw err;
+	}
 
 	const artists = keepRealArtists(genre, data?.results ?? [], { exactGenre });
 
