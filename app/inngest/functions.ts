@@ -18,6 +18,12 @@ import type {
 import { NonRetriableError, RetryAfterError } from 'inngest';
 import { inngest } from './client';
 import prisma from '../lib/prisma';
+import pLimit from 'p-limit';
+import { formatApiError } from '../lib/utils';
+import { getSongsByIds } from '../lib/db';
+import { syncSongEmbedding } from '../lib/processSong';
+import { EMBEDDING_VERSION } from '../lib/embedding/prepare';
+import { flushReembedQueue, REEMBED_EVENT } from '../lib/embedding/backfill';
 import {
 	getDummyApi,
 	SpotifyAppAccountUnavailableError,
@@ -109,25 +115,29 @@ export const generatePlaylist = inngest.createFunction(
 		}
 
 		const result = await step.run('generate-playlist-tracks', async () => {
-			if (artist) {
-				return await generateArtistPlaylist(
-					artist,
+			try {
+				if (artist) {
+					return await generateArtistPlaylist(
+						artist,
+						seeds,
+						userId,
+						provider,
+						undefined,
+						guestCredentials,
+						options,
+					);
+				}
+				return await generateSeedPlaylist(
 					seeds,
+					options,
 					userId,
 					provider,
 					undefined,
 					guestCredentials,
-					options,
 				);
+			} finally {
+				await flushReembedQueue();
 			}
-			return await generateSeedPlaylist(
-				seeds,
-				options,
-				userId,
-				provider,
-				undefined,
-				guestCredentials,
-			);
 		});
 
 		if (!result.tracks?.length)
@@ -477,6 +487,44 @@ export const cleanupStalePlaylists = inngest.createFunction(
 	},
 );
 
+const REEMBED_BATCH_SIZE = 50;
+const REEMBED_CONCURRENCY = 8;
+
+export const reembedOutdatedSongs = inngest.createFunction(
+	{ id: 'reembed-outdated-songs', concurrency: 1 },
+	{ event: REEMBED_EVENT },
+	async ({ event, step }) => {
+		const songIds: string[] = [...new Set<string>(event.data?.songIds ?? [])];
+
+		let reembedded = 0;
+		for (let i = 0; i < songIds.length; i += REEMBED_BATCH_SIZE) {
+			const batch = songIds.slice(i, i + REEMBED_BATCH_SIZE);
+			reembedded += await step.run(`reembed-batch-${i / REEMBED_BATCH_SIZE}`, async () => {
+				const rows = await getSongsByIds(batch);
+				const limit = pLimit(REEMBED_CONCURRENCY);
+				const results = await Promise.allSettled(
+					rows.map((row) =>
+						limit(async () => {
+							if (row.embeddingVersion === EMBEDDING_VERSION) return false;
+							await syncSongEmbedding(row);
+							return true;
+						}),
+					),
+				);
+				const failed = results.filter((r) => r.status === 'rejected');
+				if (failed.length > 0) {
+					console.warn(
+						`Re-embedding failed for ${failed.length}/${rows.length} songs: ${formatApiError((failed[0] as PromiseRejectedResult).reason)}`,
+					);
+				}
+				return results.filter((r) => r.status === 'fulfilled' && r.value).length;
+			});
+		}
+
+		return { requested: songIds.length, reembedded };
+	},
+);
+
 export const scheduleWeeklyMixes = inngest.createFunction(
 	{ id: 'schedule-weekly-mixes' },
 	[{ cron: '0 */3 * * *' }, { event: 'weekly/schedule' }],
@@ -667,23 +715,27 @@ export const runWeeklyMix = inngest.createFunction(
 		}
 
 		const result = await step.run('generate-weekly-tracks', async () => {
-			if (artist) {
-				return await generateArtistPlaylist(
-					artist,
+			try {
+				if (artist) {
+					return await generateArtistPlaylist(
+						artist,
+						pickedSeeds,
+						mix.userId,
+						'spotify',
+						undefined,
+						undefined,
+						generationOptions,
+					);
+				}
+				return await generateSeedPlaylist(
 					pickedSeeds,
+					generationOptions,
 					mix.userId,
 					'spotify',
-					undefined,
-					undefined,
-					generationOptions,
 				);
+			} finally {
+				await flushReembedQueue();
 			}
-			return await generateSeedPlaylist(
-				pickedSeeds,
-				generationOptions,
-				mix.userId,
-				'spotify',
-			);
 		});
 
 		if (!result.tracks?.length && result.unmet === 'different_sound') {

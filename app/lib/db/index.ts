@@ -432,6 +432,17 @@ export async function getSongsByExternalIds(
 	);
 }
 
+export async function getSongsByIds(songIds: string[]): Promise<LeanSong[]> {
+	if (songIds.length === 0) return [];
+
+	return prisma.$queryRawUnsafe<LeanSong[]>(
+		`SELECT ${songColumns({ vectors: 'lyrics' })}
+     FROM "Song"
+     WHERE id = ANY($1::text[])`,
+		songIds,
+	);
+}
+
 export async function getStoredAudioEmbeddings(songIds: string[]): Promise<
 	{ id: string; clapEmbedding: string | null; mertEmbedding: string | null }[]
 > {

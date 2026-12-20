@@ -70,7 +70,7 @@ import type {
 	ProviderTrackRef,
 } from '../providers/types';
 
-import pLimit from 'p-limit';
+import pLimit, { type LimitFunction } from 'p-limit';
 import { processSong } from '../processSong';
 
 const THRESHOLD = 0.65;
@@ -279,19 +279,28 @@ export async function prepareSeedEmbeddings(
 	audioBudget: AudioBudget = createAudioBudget(),
 	{ allowSoundOnly = false }: { allowSoundOnly?: boolean } = {},
 ): Promise<
-	| { seedEmbeddings: number[][]; seedAudioEmbeddings: AudioEmbeddingPair[] }
+	| { seedEmbeddings: number[][]; seedAudio: Promise<AudioEmbeddingPair[]> }
 	| { error: string }
 > {
 	const throwIfAborted = createAbortGuard(signal);
 
+	throwIfAborted();
+	const stored = await Promise.all(seeds.map((seed) => getSong(seed.id, provider)));
+
+	// audio only needs a row id, so seeds already stored start it while their lyrics are processed
+	const earlyRows = seeds.flatMap((seed, i) => {
+		const row = stored[i];
+		return usesSeedSound(seed.role) && row ? [row as AudioEmbeddableRow] : [];
+	});
+	const earlyAudio = syncAudioEmbeddings(earlyRows, audioBudget, signal);
+	earlyAudio.catch(() => {});
+
 	// Only seeds that use lyrics go through lyrics/theme processing; soundOnly
 	// seeds skip lyrics so instrumentals or non-English tracks work seamlessly.
 	const processed = await Promise.all(
-		seeds.map(async (seed) => {
+		seeds.map(async (seed, i) => {
 			throwIfAborted();
-			if (!usesSeedLyrics(seed.role)) {
-				return await getSong(seed.id, provider);
-			}
+			if (!usesSeedLyrics(seed.role)) return stored[i];
 			return await processSong(
 				{
 					id: seed.id,
@@ -301,6 +310,7 @@ export async function prepareSeedEmbeddings(
 					provider,
 				},
 				signal,
+				{ existing: stored[i] },
 			);
 		}),
 	);
@@ -315,10 +325,7 @@ export async function prepareSeedEmbeddings(
 		lyricProcessed,
 		themeFilters,
 	);
-	const seedEmbeddings = await getAndParseSeedEmbeddings(
-		allowedLyricIds,
-		provider,
-	);
+	const seedEmbeddings = await getAndParseSeedEmbeddings(allowedLyricIds, provider);
 
 	if (
 		!seeds ||
@@ -350,20 +357,35 @@ export async function prepareSeedEmbeddings(
 		}
 	});
 
-	const syncedAudio = await syncAudioEmbeddings(soundRows, audioBudget, signal);
-	await fillMissingGenres(soundRows, syncedAudio, signal);
-	const seedAudioEmbeddings = [...syncedAudio.values()].filter(
-		(pair): pair is AudioEmbeddingPair => Boolean(pair && (pair.mert || pair.clap)),
-	);
+	const earlyIds = new Set(earlyRows.map((row) => row.id));
+	const seedAudio = (async () => {
+		const [early, late] = await Promise.all([
+			earlyAudio,
+			syncAudioEmbeddings(
+				soundRows.filter((row) => !earlyIds.has(row.id)),
+				audioBudget,
+				signal,
+			),
+		]);
+		const syncedAudio = new Map(
+			soundRows.map((row) => [row.id, early.get(row.id) ?? late.get(row.id) ?? null]),
+		);
+		await fillMissingGenres(soundRows, syncedAudio, signal);
+		return [...syncedAudio.values()].filter(
+			(pair): pair is AudioEmbeddingPair => Boolean(pair && (pair.mert || pair.clap)),
+		);
+	})();
+	// callers await it later; this only keeps an early failure from crashing as unhandled
+	seedAudio.catch(() => {});
 
-	if (seedEmbeddings.length === 0 && seedAudioEmbeddings.length === 0) {
+	if (seedEmbeddings.length === 0 && (await seedAudio).length === 0) {
 		return {
 			error:
 				"We couldn't read the lyrics or sound of your seed songs. Try different seeds.",
 		};
 	}
 
-	return { seedEmbeddings, seedAudioEmbeddings };
+	return { seedEmbeddings, seedAudio };
 }
 
 export type ScoringFilters = {
@@ -394,7 +416,9 @@ export async function keepInYearRange<
 }
 
 // lrclib is a free community service; lyric fetches time out, so slots don't pile up
-export const LYRIC_SCORING_CONCURRENCY = 25;
+export const LYRIC_SEARCH_CONCURRENCY = 40;
+// well above LYRIC_SEARCH_CONCURRENCY so songs with lyrics can embed while others are still searching
+const TRACK_SCORING_CONCURRENCY = 120;
 const KNOWN_SONG_CHUNK = 100;
 const KNOWN_SONG_CONCURRENCY = 4;
 
@@ -431,7 +455,7 @@ async function lookUpKnownSongs(spotifyIds: string[]): Promise<Map<string, LeanS
 export async function scoreTracks(
 	newTracks: CandidateTrack[],
 	seedEmbeddings: number[][],
-	pLimitInstance: ReturnType<typeof pLimit>,
+	lyricSearchLimit: LimitFunction,
 	{
 		signal,
 		themeFilters,
@@ -473,7 +497,9 @@ export async function scoreTracks(
 	const checkThemes = (candidate: ScoredWithSong) => {
 		const kept = filtering
 			? themeLimit(async () =>
-					(await matchesThemes(candidate.song, themeFilters, signal)) ? candidate : null,
+					(await matchesThemes(candidate.song, themeFilters, signal))
+						? candidate
+						: null,
 				)
 			: Promise.resolve(candidate);
 
@@ -496,9 +522,10 @@ export async function scoreTracks(
 	);
 	const known = await lookUpKnownSongs(scorable.map((track) => track.spotifyId));
 
+	const trackLimit = pLimit(TRACK_SCORING_CONCURRENCY);
 	const scoredTracks = await Promise.all(
 		scorable.map((track) =>
-			pLimitInstance(async () => {
+			trackLimit(async () => {
 				if (signal?.aborted) return null;
 				try {
 					// Candidate tracks are always sourced from Spotify's catalog
@@ -515,7 +542,12 @@ export async function scoreTracks(
 							provider: 'spotify',
 						},
 						signal,
-						{ classifyThemes: false, existing: known.get(track.spotifyId) },
+						{
+							classifyThemes: false,
+							existing: known.get(track.spotifyId),
+							deferReembed: true,
+							lyricSearchLimit,
+						},
 					);
 					if (signal?.aborted) return null;
 					const emb = processed?.embeddingData;

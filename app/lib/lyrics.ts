@@ -1,4 +1,5 @@
 import axios from 'axios';
+import type { LimitFunction } from 'p-limit';
 import { Song } from '../generated/prisma';
 import { LRCLibResult, SpotifyTrack } from '../types';
 import { addSong, updateSong } from './db';
@@ -8,9 +9,48 @@ import { classifySongThemes } from './themes/classify';
 import { deriveThemes, DERIVE_VERSION } from './themes/derive';
 import { QUESTION_VERSIONS } from './themes/questions';
 import { cleanMusicMetadata, isLRCLibResult } from './utils';
+import { axiosErrors } from './retry';
 
-// hits come back in under 3s; lyrics.ovh takes ~6s just to say it has nothing
-const LYRICS_TIMEOUT_MS = 3_000;
+const LRCLIB_TIMEOUT_MS = 3_000;
+// lyrics.ovh takes ~6s to say it has nothing, and 95% of its hits arrive within 2s
+const LYRICS_OVH_TIMEOUT_MS = 2_000;
+const LRCLIB_DEFAULT_PAUSE_MS = 5_000;
+// lrclib's docs: honour Retry-After plus up to 30% jitter, or risk a temporary ban
+const LRCLIB_PAUSE_JITTER = 0.3;
+
+let lrclibPausedUntil = 0;
+let lrclibKeyRejected = false;
+
+const lrclibHeaders = () => {
+	const appId = process.env.LRCLIB_APP_ID;
+	const key = process.env.LRCLIB_API_KEY;
+	return {
+		'User-Agent': 'hearitfresh/1.0',
+		...(appId ? { 'Lrclib-App-Id': appId } : {}),
+		...(key ? { 'Lrclib-Api-Key': key } : {}),
+	};
+};
+
+/** Every lrclib caller skips it until the pause lifts, leaving lyrics.ovh to answer. */
+function pauseLrclibIfLimited(err: unknown) {
+	const status = axiosErrors.status(err);
+	if (status === 401) {
+		if (!lrclibKeyRejected) {
+			lrclibKeyRejected = true;
+			console.error('lrclib rejected LRCLIB_API_KEY (401); lyrics will mostly come from lyrics.ovh');
+		}
+		return;
+	}
+	if (status !== 429 && status !== 503) return;
+
+	const wait =
+		(axiosErrors.retryAfterMs(err) ?? LRCLIB_DEFAULT_PAUSE_MS) *
+		(1 + Math.random() * LRCLIB_PAUSE_JITTER);
+	if (Date.now() >= lrclibPausedUntil) {
+		console.warn(`lrclib rate limit (${status}), skipping lrclib for ${(wait / 1000).toFixed(1)}s`);
+	}
+	lrclibPausedUntil = Math.max(lrclibPausedUntil, Date.now() + wait);
+}
 
 function filterBestPlainTrack(
 	results: LRCLibResult[] | null,
@@ -70,12 +110,13 @@ async function getLyrics(
 ): Promise<LRCLibResult[] | null> {
 	try {
 		if (signal?.aborted) return null;
+		if (Date.now() < lrclibPausedUntil) return null;
 		artist = cleanMusicMetadata(artist);
 		track = cleanMusicMetadata(track);
 		const url = `https://lrclib.net/api/search?q=${encodeURIComponent(artist.toLocaleLowerCase())}+${encodeURIComponent(track.toLocaleLowerCase())}`;
 		const { data } = await axios.get<unknown>(url, {
-			headers: { 'User-Agent': 'hearitfresh/1.0' },
-			timeout: LYRICS_TIMEOUT_MS,
+			headers: lrclibHeaders(),
+			timeout: LRCLIB_TIMEOUT_MS,
 			signal,
 		});
 
@@ -83,6 +124,7 @@ async function getLyrics(
 		return data.filter(isLRCLibResult);
 	} catch (err: any) {
 		if (signal?.aborted) throw new Error('Aborted');
+		pauseLrclibIfLimited(err);
 		return null;
 	}
 }
@@ -100,7 +142,7 @@ async function getLyricsOvh(
 
 		const { data } = await axios.get<unknown>(
 			`https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(track)}`,
-			{ timeout: LYRICS_TIMEOUT_MS, signal },
+			{ timeout: LYRICS_OVH_TIMEOUT_MS, signal },
 		);
 
 		if (
@@ -143,10 +185,8 @@ async function fetchLyricsFastest(
 		return toValidLyrics(bestTrack?.plainLyrics?.trim() || null);
 	};
 
-	const fromLyricsOvh = async () => {
-		const lyrics = await getLyricsOvh(artist, track, controller.signal);
-		return toValidLyrics(lyrics);
-	};
+	const fromLyricsOvh = async () =>
+		toValidLyrics(await getLyricsOvh(artist, track, controller.signal));
 
 	try {
 		const lyrics = await Promise.any([fromLrcLib(), fromLyricsOvh()]);
@@ -164,13 +204,17 @@ export async function embedSong(
 	spotifyTrack: SpotifyTrack,
 	existing?: Song,
 	signal?: AbortSignal,
-	classifyThemes = true,
+	{
+		classifyThemes = true,
+		lyricSearchLimit,
+	}: {
+		classifyThemes?: boolean;
+		/** Caps the lyric lookups only, so embedding and saving don't hold a lookup slot. */
+		lyricSearchLimit?: LimitFunction;
+	} = {},
 ): Promise<(Song & { embeddingData?: number[] | null }) | null> {
-	const lyrics = await fetchLyricsFastest(
-		spotifyTrack.artist,
-		spotifyTrack.title,
-		signal,
-	);
+	const search = () => fetchLyricsFastest(spotifyTrack.artist, spotifyTrack.title, signal);
+	const lyrics = await (lyricSearchLimit ? lyricSearchLimit(search) : search());
 	if (!lyrics) return null;
 
 	if (signal?.aborted) throw new Error('Aborted');

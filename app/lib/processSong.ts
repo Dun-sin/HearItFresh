@@ -1,4 +1,5 @@
 import axios from 'axios';
+import type { LimitFunction } from 'p-limit';
 import { createBatcher } from './batcher';
 import { addEmbeddingToSong, clearSongEmbedding, getSong } from './db';
 import { axiosErrors, withRetry } from './retry';
@@ -7,6 +8,7 @@ import { SpotifyTrack } from '../types';
 import { getWeightedCentroid } from './utils';
 import { embedSong } from './lyrics';
 import { syncSongThemes } from './themes/persist';
+import { queueReembed } from './embedding/backfill';
 import { describeSync, planSync } from './themes/versions';
 import {
 	chunkForEmbedding,
@@ -24,7 +26,8 @@ export type EmbeddableRow = {
 };
 
 const EMBED_BATCH_SIZE = 64;
-const EMBED_BATCH_WAIT_MS = 15;
+// songs finish their lyric lookups a few hundred ms apart; a shorter wait sends most chunks alone
+const EMBED_BATCH_WAIT_MS = 75;
 const EMBED_TIMEOUT_MS = 15_000;
 
 let extractor: any = null;
@@ -91,10 +94,15 @@ export async function processSong(
 	{
 		classifyThemes = true,
 		existing: known,
+		deferReembed = false,
+		lyricSearchLimit,
 	}: {
 		classifyThemes?: boolean;
 		/** The track's row from a batched lookup, or null when it has none; skips the per-song query. */
 		existing?: (Song & { embedding: unknown }) | null;
+		/** Leave a song with an outdated stored embedding out of this run and queue it for re-embedding. */
+		deferReembed?: boolean;
+		lyricSearchLimit?: LimitFunction;
 	} = {},
 ): Promise<(Song & { embeddingData?: number[] | null }) | null> {
 	if (signal?.aborted) throw new Error('Aborted');
@@ -106,12 +114,10 @@ export async function processSong(
 	if (existing) {
 		if (!existing.isComplete) {
 			try {
-				const refreshed = await embedSong(
-					spotifyTrack,
-					existing,
-					signal,
+				const refreshed = await embedSong(spotifyTrack, existing, signal, {
 					classifyThemes,
-				);
+					lyricSearchLimit,
+				});
 				if (refreshed) return refreshed;
 			} catch (err: any) {
 				if (signal?.aborted) throw new Error('Aborted');
@@ -131,7 +137,7 @@ export async function processSong(
 		}
 
 		const [embeddingData, syncedThemes] = await Promise.all([
-			syncSongEmbedding(existing, signal),
+			syncSongEmbedding(existing, signal, { deferOutdated: deferReembed }),
 			pendingSync ? syncSongThemes(existing, signal) : null,
 		]);
 
@@ -141,12 +147,10 @@ export async function processSong(
 		return { ...existing, themes, embeddingData };
 	}
 
-	const song = await embedSong(
-		spotifyTrack,
-		undefined,
-		signal,
+	const song = await embedSong(spotifyTrack, undefined, signal, {
 		classifyThemes,
-	);
+		lyricSearchLimit,
+	});
 
 	return song;
 }
@@ -175,10 +179,16 @@ export async function getEmbedding(
 export async function syncSongEmbedding(
 	row: EmbeddableRow,
 	signal?: AbortSignal,
+	{ deferOutdated = false }: { deferOutdated?: boolean } = {},
 ): Promise<number[] | null> {
 	const stored = parseStoredEmbedding(row.embedding);
 	if (stored && row.embeddingVersion === EMBEDDING_VERSION) return stored;
 	if (!row.lyrics) return stored;
+	// an older-version vector is never scored: it's left out until the backfill replaces it
+	if (stored && deferOutdated) {
+		queueReembed(row.id);
+		return null;
+	}
 
 	if (signal?.aborted) throw new Error('Aborted');
 	console.log(`Re-embedding ${row.title}`);

@@ -13,8 +13,15 @@ import {
 } from './utils';
 import { createCooldown, spotifyErrors, withRetry } from './retry';
 import { isAlternateVersion } from './songKey';
+import { createBatcher } from './batcher';
 import {
-	hasYearRange,
+	getStoredArtistsByName,
+	getStoredReleases,
+	saveReleases,
+	saveResolvedArtists,
+	type StoredRelease,
+} from './db/spotifyArtists';
+import {
 	inYearRange,
 	yearFromReleaseDate,
 	type YearRange,
@@ -199,6 +206,53 @@ export function cacheSpotifyArtist(
 		spotifyArtistCache.clear();
 	}
 	spotifyArtistCache.set(cacheKey, artist);
+}
+
+const STORED_LOOKUP_BATCH = { maxSize: 200, waitMs: 25 };
+
+/** A failed read only means asking Spotify instead, so it resolves every key to null. */
+const storedOrNothing =
+	<K, V>(label: string, read: (keys: K[]) => Promise<(V | null)[]>) =>
+	async (keys: K[]): Promise<(V | null)[]> => {
+		try {
+			return await read(keys);
+		} catch (err) {
+			console.warn(`Reading stored Spotify ${label} failed, asking Spotify: ${formatApiError(err)}`);
+			return keys.map(() => null);
+		}
+	};
+
+const loadStoredArtist = createBatcher(
+	storedOrNothing('artists', getStoredArtistsByName),
+	STORED_LOOKUP_BATCH,
+);
+const loadStoredReleases = createBatcher(
+	storedOrNothing('releases', getStoredReleases),
+	STORED_LOOKUP_BATCH,
+);
+
+const unsavedArtists = new Map<string, ResolvedSpotifyArtist>();
+const unsavedReleases = new Map<
+	string,
+	{ artist: ResolvedSpotifyArtist; releases: StoredRelease[] }
+>();
+
+/** Stores what Spotify returned since the last call, one query per table; failures only cost a later lookup. */
+export async function saveSpotifyLookups(): Promise<void> {
+	const artists = [...unsavedArtists].map(([nameKey, artist]) => ({ nameKey, artist }));
+	const releases = [...unsavedReleases.values()];
+	unsavedArtists.clear();
+	unsavedReleases.clear();
+
+	const results = await Promise.allSettled([
+		saveResolvedArtists(artists),
+		saveReleases(releases),
+	]);
+	for (const result of results) {
+		if (result.status === 'rejected') {
+			console.warn(`Saving Spotify artist lookups failed: ${formatApiError(result.reason)}`);
+		}
+	}
 }
 
 /**
@@ -471,66 +525,83 @@ export async function getOwnedPlaylistSummary(
  **/
 
 export type AlbumLookupOptions = {
-	maxAlbumsPerArtist?: number;
 	yearRange?: YearRange;
 };
 
 /** A release to pull tracks from; `artistIds` limits it to tracks those artists are on. */
 export type AlbumPick = { id: string; artistIds?: string[] };
 
+/** The releases picked for an artist, plus the rest of what the lookup returned, still shuffled. */
+export type ArtistReleases = { picked: AlbumPick[]; spare: AlbumPick[] };
+
+async function fetchArtistReleases(
+	artist: ResolvedSpotifyArtist,
+	signal?: AbortSignal,
+): Promise<StoredRelease[]> {
+	const data = await retrySpotify(
+		`getArtistAlbumsById ${artist.name}`,
+		() =>
+			spotifyApi.getArtistAlbums(artist.id, {
+				limit: 50,
+				include_groups: 'album,single,appears_on',
+			}),
+		signal,
+	);
+	const releases: StoredRelease[] = data.body.items.map((item) => ({
+		id: item.id,
+		name: item.name,
+		release_date: item.release_date,
+		total_tracks: item.total_tracks,
+		album_group: (item as { album_group?: string }).album_group,
+	}));
+	unsavedReleases.set(artist.id, { artist, releases });
+	return releases;
+}
+
 export async function getArtistAlbumsById(
-	artistId: string,
-	artistName: string,
+	artist: ResolvedSpotifyArtist,
 	artistsLength: number,
 	signal?: AbortSignal,
-	{ maxAlbumsPerArtist, yearRange }: AlbumLookupOptions = {},
-): Promise<AlbumPick[]> {
+	{ yearRange }: AlbumLookupOptions = {},
+): Promise<ArtistReleases> {
+	const artistId = artist.id;
 	const maxAlbums =
-		maxAlbumsPerArtist ??
-		(artistsLength >= 20
-			? 5
-			: Math.max(1, Math.floor(100 / (artistsLength * 2))));
+		artistsLength >= 20 ? 5 : Math.max(1, Math.floor(100 / (artistsLength * 2)));
 
 	try {
-		const data = await retrySpotify(
-			`getArtistAlbumsById ${artistName}`,
-			() =>
-				spotifyApi.getArtistAlbums(artistId, {
-					limit: 50,
-					include_groups: 'album,single,appears_on',
-				}),
-			signal,
-		);
+		const releases =
+			(await loadStoredReleases(artistId)) ?? (await fetchArtistReleases(artist, signal));
 
-		const deduplicated = deduplicateAlbums(data.body.items).filter((item) =>
+		const deduplicated = deduplicateAlbums(releases).filter((item) =>
 			inYearRange(yearFromReleaseDate(item.release_date), yearRange),
 		);
 
-		const appearsOn = (item: (typeof deduplicated)[number]) =>
-			(item as { album_group?: string }).album_group === 'appears_on';
+		const appearsOn = (item: StoredRelease) => item.album_group === 'appears_on';
 
 		// getAllTracks takes up to 2 tracks per release; the artist is usually on one track of a release they appear on
 		const wantedTracks = maxAlbums * 2;
 		const picked: AlbumPick[] = [];
+		const spare: AlbumPick[] = [];
 		let trackYield = 0;
 		for (const release of shuffle(deduplicated)) {
-			if (trackYield >= wantedTracks) break;
-			if (appearsOn(release)) {
-				picked.push({ id: release.id, artistIds: [artistId] });
-				trackYield += 1;
-			} else {
-				picked.push({ id: release.id });
-				trackYield += Math.min(release.total_tracks ?? 1, 2);
+			const pick: AlbumPick = appearsOn(release)
+				? { id: release.id, artistIds: [artistId] }
+				: { id: release.id };
+			if (trackYield >= wantedTracks) {
+				spare.push(pick);
+				continue;
 			}
+			picked.push(pick);
+			trackYield += pick.artistIds ? 1 : Math.min(release.total_tracks ?? 1, 2);
 		}
 
-		return picked;
+		return { picked, spare };
 	} catch (err: any) {
 		if (signal?.aborted) throw err;
 		console.error(
-			`Error in getArtistAlbumsById for ${artistName}: ${formatApiError(err)}`,
+			`Error in getArtistAlbumsById for ${artist.name}: ${formatApiError(err)}`,
 		);
-		return [];
+		return { picked: [], spare: [] };
 	}
 }
 
@@ -539,27 +610,21 @@ export async function getArtistsAlbums(
 	artistsLength: number,
 	signal?: AbortSignal,
 	options?: AlbumLookupOptions,
-): Promise<AlbumPick[]> {
+): Promise<ArtistReleases> {
 	let resolved: ResolvedSpotifyArtist | null;
 	try {
 		resolved = await resolveSpotifyArtist(artist, signal);
 	} catch (err) {
 		if (signal?.aborted) throw err;
 		logLookupFailure(artist, err);
-		return [];
+		return { picked: [], spare: [] };
 	}
 	if (!resolved) {
 		console.log(`Artist not found: ${artist}`);
-		return [];
+		return { picked: [], spare: [] };
 	}
 
-	return getArtistAlbumsById(
-		resolved.id,
-		resolved.name,
-		artistsLength,
-		signal,
-		options,
-	);
+	return getArtistAlbumsById(resolved, artistsLength, signal, options);
 }
 
 /**
@@ -657,11 +722,9 @@ export async function getTracks(
 	let succeededBatches = 0;
 	let lastErr: any = null;
 
-	// Loop through each subarray of album IDs
-	for (const subArray of subArrays) {
+	await Promise.all(subArrays.map(async (subArray) => {
 		if (signal?.aborted) throw new Error('Aborted');
 		try {
-			// Call the Spotify Web API's getAlbums method with the subarray of IDs
 			const data = await retrySpotify(
 				`albums (${subArray.length})`,
 				() => spotifyApi.getAlbums(subArray),
@@ -699,7 +762,7 @@ export async function getTracks(
 				`getTracks: album batch (${subArray.length} albums) failed, keeping other batches: ${formatApiError(err)}`,
 			);
 		}
-	}
+	}));
 
 	if (failedBatches > 0 && succeededBatches === 0) {
 		return { isError: true, err: lastErr };
@@ -747,6 +810,12 @@ async function resolveSpotifyArtist(
 	const cached = spotifyArtistCache.get(cacheKey);
 	if (cached !== undefined) return cached;
 
+	const stored = await loadStoredArtist(cacheKey);
+	if (stored) {
+		cacheSpotifyArtist(cacheKey, stored);
+		return stored;
+	}
+
 	const data = await retrySpotify(
 		`resolve artist ${artistName}`,
 		() => spotifyApi.searchArtists(artistName, { limit: 1, offset: 0 }),
@@ -762,6 +831,7 @@ async function resolveSpotifyArtist(
 		: null;
 
 	cacheSpotifyArtist(cacheKey, resolved);
+	if (resolved) unsavedArtists.set(cacheKey, resolved);
 	return resolved;
 }
 
@@ -832,5 +902,6 @@ export async function resolveArtistsWithFollowers(
 		if (matching >= MAX_MATCHING_ARTISTS_PER_SEED) break;
 	}
 
+	void saveSpotifyLookups();
 	return resolved;
 }

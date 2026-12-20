@@ -6,7 +6,7 @@ import {
 } from './utils';
 
 const getInngestV2BaseUrl = () => {
-	return process.env.NODE_ENV === 'production'
+	return process.env.NODE_ENV === 'production' && !process.env.INNGEST_DEV
 		? 'https://api.inngest.com/v2'
 		: 'http://localhost:8288/api/v2';
 };

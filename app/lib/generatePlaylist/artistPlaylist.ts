@@ -14,7 +14,7 @@ import {
 	resolveSpotifyTracksToRefs,
 	scoreTracks,
 	selectForResolve,
-	LYRIC_SCORING_CONCURRENCY,
+	LYRIC_SEARCH_CONCURRENCY,
 	titleKey,
 	uniqueSongs,
 	type CandidateTrack,
@@ -76,7 +76,7 @@ export async function generateArtistPlaylist(
 				return { tracks: [], error: prepared.error };
 			}
 			seedEmbeddings = prepared.seedEmbeddings;
-			seedAudioEmbeddings = prepared.seedAudioEmbeddings;
+			seedAudioEmbeddings = await prepared.seedAudio;
 		}
 
 		throwIfAborted();
@@ -122,11 +122,10 @@ export async function generateArtistPlaylist(
 				albumName: t.albumName,
 				releaseYear: t.releaseYear,
 			}));
-		const pLimitInstance = pLimit(LYRIC_SCORING_CONCURRENCY);
 		const scoredTracks = await scoreTracks(
 			newTracks,
 			seedEmbeddings,
-			pLimitInstance,
+			pLimit(LYRIC_SEARCH_CONCURRENCY),
 			{
 				signal,
 				themeFilters: filters?.themeFilters,

@@ -2,7 +2,7 @@ import pLimit from 'p-limit';
 import { findSimilarSongs } from '../db';
 import { syncSongEmbedding } from '../processSong';
 import { isAlternateVersion } from '../songKey';
-import { DB_SIMILAR_SONGS_LIMIT } from '../utils';
+import { DB_SIMILAR_SONGS_LIMIT, formatApiError } from '../utils';
 import type { ProviderName } from '../providers/types';
 import { hasActiveThemeFilter } from '../themes/filter';
 import { isInstrumental, paceOf } from '../pace/mix';
@@ -21,7 +21,6 @@ import {
 	keepInYearRange,
 	keepMatchingThemes,
 	markFillIns,
-	parseEmbedding,
 	scoreAgainstSeeds,
 	titleKey,
 	uniqueSongs,
@@ -32,6 +31,11 @@ import type { PlaylistHistory } from './history';
 
 export type DbMatch = RankedRef & { title: string };
 
+type DbMatchFilters = Omit<ScoringFilters, 'seedAudioEmbeddings'> & {
+	/** Awaited only once the lyric matches are in, so seed audio can still be loading. */
+	seedAudioEmbeddings?: AudioEmbeddingPair[] | Promise<AudioEmbeddingPair[]>;
+};
+
 const EMBED_SYNC_CONCURRENCY = 8;
 
 async function currentEmbedding(
@@ -39,11 +43,11 @@ async function currentEmbedding(
 	signal?: AbortSignal,
 ): Promise<number[] | null> {
 	try {
-		return await syncSongEmbedding(song, signal);
+		return await syncSongEmbedding(song, signal, { deferOutdated: true });
 	} catch (err) {
 		if (signal?.aborted) throw err;
-		console.error(`Failed to re-embed ${song.title}, scoring stored embedding:`, err);
-		return parseEmbedding(song.embedding);
+		console.error(`Failed to embed ${song.title}, leaving it out: ${formatApiError(err)}`);
+		return null;
 	}
 }
 
@@ -56,11 +60,11 @@ async function scoreDbMatches(
 		themeFilters,
 		yearRange,
 		paceBudget = createPaceBudget(),
-		seedAudioEmbeddings = [],
+		seedAudioEmbeddings: seedAudioInput = [],
 		audioBudget = createAudioBudget(),
 		ignoreGenre = false,
 		enforceAudioCutoff = true,
-	}: ScoringFilters,
+	}: DbMatchFilters,
 ): Promise<DbMatch[]> {
 	const limit = pLimit(EMBED_SYNC_CONCURRENCY);
 	const embedded = await Promise.all(
@@ -88,6 +92,7 @@ async function scoreDbMatches(
 		: survivors;
 
 	const matches = await keepInYearRange(themed, yearRange, signal);
+	const seedAudioEmbeddings = await seedAudioInput;
 
 	const [features, audioEmbeddings] = await Promise.all([
 		syncAudioFeatures(
@@ -135,7 +140,7 @@ export async function findDbMatches(
 	seedIds: string[],
 	history: PlaylistHistory,
 	provider: ProviderName,
-	filters: ScoringFilters = {},
+	filters: DbMatchFilters = {},
 ): Promise<DbMatch[]> {
 	const excludeIds = [...seedIds, ...history.ids];
 	const dbSimilar = await findSimilarSongs(

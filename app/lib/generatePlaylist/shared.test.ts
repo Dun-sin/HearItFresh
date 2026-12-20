@@ -10,10 +10,14 @@ const mocks = vi.hoisted(() => ({
 	earliestReleaseYears: vi.fn(),
 	recordCandidateYears: vi.fn(),
 	searchTrackVideo: vi.fn(),
+	getSong: vi.fn(),
+	getSongEmbeddings: vi.fn(),
+	syncAudioEmbeddings: vi.fn(),
 }));
 
 vi.mock('../db', () => ({
-	getSongEmbeddings: vi.fn(),
+	getSong: mocks.getSong,
+	getSongEmbeddings: mocks.getSongEmbeddings,
 	getCachedYoutubeIds: mocks.getCachedYoutubeIds,
 	filterUnclaimedYoutubeIds: mocks.filterUnclaimedYoutubeIds,
 	cacheYoutubeIdForSpotifyId: mocks.cacheYoutubeIdForSpotifyId,
@@ -28,15 +32,22 @@ vi.mock('../releaseYear/persist', () => ({
 vi.mock('../providers', () => ({
 	getProvider: () => ({ searchTrackVideo: mocks.searchTrackVideo }),
 }));
+vi.mock('../audio/persist', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../audio/persist')>()),
+	syncAudioEmbeddings: mocks.syncAudioEmbeddings,
+	fillMissingGenres: vi.fn(),
+}));
 
 import {
 	PLAYLIST_SIZE,
 	fillableCount,
 	finalizeTracks,
+	prepareSeedEmbeddings,
 	resolveSpotifyTracksToRefs,
 	scoreTracks,
 	type RankedRef,
 } from './shared';
+import type { AudioEmbeddableRow } from '../audio/persist';
 import { YOUTUBE_QUOTA_EXHAUSTED_ERROR } from '../userFacingErrors';
 
 const ref = (id: string, maxScore: number, extra: Partial<RankedRef> = {}): RankedRef => ({
@@ -231,5 +242,44 @@ describe('scoreTracks', () => {
 			undefined,
 			expect.anything(),
 		);
+	});
+});
+
+describe('prepareSeedEmbeddings', () => {
+	it("starts stored seeds' audio before their lyrics finish, and embeds every seed once", async () => {
+		const seeds = ['a', 'b', 'c', 'd', 'new'].map((id) => ({
+			id,
+			name: `Song ${id}`,
+			artist: [`artist-${id}`],
+			role: 'expand' as const,
+		}));
+		const row = (id: string) => ({ id: `db-${id}`, title: `Song ${id}`, artist: `artist-${id}` });
+		mocks.getSong.mockImplementation(async (id: string) => (id === 'new' ? null : row(id)));
+		let finishLyrics!: () => void;
+		const lyricsDone = new Promise<void>((resolve) => {
+			finishLyrics = resolve;
+		});
+		mocks.processSong.mockImplementation(async ({ id }: { id: string }) => {
+			await lyricsDone;
+			return { ...row(id), themes: [] };
+		});
+		mocks.getSongEmbeddings.mockResolvedValue(seeds.map(() => ({ embedding: [1, 0] })));
+		mocks.syncAudioEmbeddings.mockImplementation(
+			async (rows: AudioEmbeddableRow[]) =>
+				new Map(rows.map((r) => [r.id, { clap: [1], mert: null }])),
+		);
+		const embeddedIds = () =>
+			mocks.syncAudioEmbeddings.mock.calls.flatMap((call) =>
+				(call[0] as AudioEmbeddableRow[]).map((r) => r.id),
+			);
+
+		const pending = prepareSeedEmbeddings(seeds, 'spotify');
+		await vi.waitFor(() => expect(embeddedIds()).toEqual(['db-a', 'db-b', 'db-c', 'db-d']));
+
+		finishLyrics();
+		const prepared = await pending;
+		if ('error' in prepared) throw new Error(prepared.error);
+		expect(await prepared.seedAudio).toHaveLength(5);
+		expect(embeddedIds().sort()).toEqual(['db-a', 'db-b', 'db-c', 'db-d', 'db-new']);
 	});
 });

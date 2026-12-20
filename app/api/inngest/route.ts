@@ -2,6 +2,7 @@ import {
   cleanupStalePlaylists,
   generatePlaylist,
   handleRunCancelled,
+  reembedOutdatedSongs,
   runWeeklyMix,
   scheduleWeeklyMixes,
 } from '../../inngest/functions'
@@ -16,5 +17,6 @@ export const { GET, POST, PUT } = serve({
     cleanupStalePlaylists,
     scheduleWeeklyMixes,
     runWeeklyMix,
+    reembedOutdatedSongs,
   ],
 })

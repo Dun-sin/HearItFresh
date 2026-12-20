@@ -37,10 +37,10 @@ const FEATURE_KEYS = [
 const TEMPO_FLOOR = 80;
 const TEMPO_CEIL = 140;
 const TEMPO_WEIGHT = 0.4;
-const DANCEABILITY_WEIGHT = 0.3;
-const VALENCE_WEIGHT = 0.3;
+const ENERGY_WEIGHT = 0.4;
+const DANCEABILITY_WEIGHT = 0.2;
 const MIN_FAST_ENERGY = 0.45;
-const FAST_THRESHOLD = 0.55;
+const FAST_THRESHOLD = 0.6;
 const MIN_INSTRUMENTALNESS = 0.8;
 const INSTRUMENTAL_TITLE = /\binstrumental\b/i;
 
@@ -67,10 +67,11 @@ export function paceOf(features: AudioFeatures | null | undefined): Pace | null 
 	if (features.energy < MIN_FAST_ENERGY) return 'slow';
 
 	const tempo = clamp01((features.tempo - TEMPO_FLOOR) / (TEMPO_CEIL - TEMPO_FLOOR));
+	// no valence: it measures mood, and made heavy, dark songs at full energy read as slow
 	const score =
 		TEMPO_WEIGHT * tempo +
-		DANCEABILITY_WEIGHT * features.danceability +
-		VALENCE_WEIGHT * features.valence;
+		ENERGY_WEIGHT * features.energy +
+		DANCEABILITY_WEIGHT * features.danceability;
 
 	return score >= FAST_THRESHOLD ? 'fast' : 'slow';
 }

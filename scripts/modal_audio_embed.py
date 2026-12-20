@@ -108,14 +108,18 @@ def _l2_normalize(vec) -> list[float]:
     return vec.astype(float).tolist()
 
 
+# gpu_lock runs one song at a time per container, so a low max_inputs is what makes Modal add containers
+# a container needs ~20s to load the models, longer than an audio burst, so extras wait warm while the app is in use
 @app.cls(
     image=image,
     gpu="T4",
-    scaledown_window=180,
+    scaledown_window=30,
+    max_containers=6,
+    buffer_containers=3,
     timeout=120,
     secrets=[modal.Secret.from_name("hearitfresh-audio")],
 )
-@modal.concurrent(max_inputs=8)
+@modal.concurrent(max_inputs=2)
 class AudioEmbedder:
     @modal.enter()
     def load_models(self):

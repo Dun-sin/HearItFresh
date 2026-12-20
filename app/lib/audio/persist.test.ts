@@ -16,7 +16,7 @@ vi.mock('./preview', () => ({
 	findAudioPreview: async ({ title }: { title: string }) => ({ url: title }),
 }));
 
-import { createAudioQueue } from './persist';
+import { AUDIO_SYNC_CONCURRENCY, createAudioQueue } from './persist';
 
 const row = (id: string) => ({ id, title: id, artist: 'a' });
 const pairFor = (url: string) => ({ clap: null, mert: [Number(url.split('-')[1])], intensity: null });
@@ -43,7 +43,7 @@ describe('createAudioQueue', () => {
 			target: 3,
 		});
 
-		for (let i = 0; i < 8; i++) queue.add(row(`blocker-${100 + i}`), 100);
+		for (let i = 0; i < AUDIO_SYNC_CONCURRENCY; i++) queue.add(row(`blocker-${100 + i}`), 100);
 		const priorities = Array.from({ length: 30 }, (_, i) => i + 1).sort(() => Math.random() - 0.5);
 		for (const p of priorities) queue.add(row(`song-${p}`), p);
 

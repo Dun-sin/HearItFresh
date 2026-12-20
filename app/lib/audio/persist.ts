@@ -31,7 +31,8 @@ export type AudioBudget = { remainingMs: number };
 
 const LOOKUP_BUDGET_MS = 45_000;
 const SEED_WARMUP_BUDGET_MS = 30_000;
-const AUDIO_SYNC_CONCURRENCY = 8;
+// max_containers × max_inputs in scripts/modal_audio_embed.py, plus room for preview lookups
+export const AUDIO_SYNC_CONCURRENCY = 16;
 const GENRE_LOOKUP_CONCURRENCY = 4;
 
 export const createAudioBudget = (): AudioBudget => ({

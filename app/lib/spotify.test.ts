@@ -1,10 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ getAlbums: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+	getAlbums: vi.fn(),
+	getArtistAlbums: vi.fn(),
+	getStoredReleases: vi.fn(),
+}));
 
-vi.mock('./spotifyApi', () => ({ default: { getAlbums: mocks.getAlbums } }));
+vi.mock('./spotifyApi', () => ({
+	default: { getAlbums: mocks.getAlbums, getArtistAlbums: mocks.getArtistAlbums },
+}));
+vi.mock('./db/spotifyArtists', () => ({
+	getStoredArtistsByName: vi.fn(async (keys: string[]) => keys.map(() => null)),
+	getStoredReleases: mocks.getStoredReleases,
+	saveResolvedArtists: vi.fn(),
+	saveReleases: vi.fn(),
+}));
 
-import { getTracks } from './spotify';
+import { getArtistAlbumsById, getTracks } from './spotify';
 
 const track = (name: string, artistId: string) => ({
 	name,
@@ -45,5 +57,22 @@ describe('getTracks', () => {
 			'guest',
 			'own-1',
 		]);
+	});
+});
+
+describe('getArtistAlbumsById', () => {
+	const release = { id: 'rel', name: 'Record', release_date: '2020-01-01', total_tracks: 10 };
+
+	it('uses a stored release list without asking Spotify, and asks Spotify when the stored read fails', async () => {
+		mocks.getStoredReleases.mockResolvedValueOnce([[release]]);
+		const stored = await getArtistAlbumsById({ id: 'a1', name: 'A', followers: 1 }, 50);
+		expect(stored.picked.map((p) => p.id)).toEqual(['rel']);
+		expect(mocks.getArtistAlbums).not.toHaveBeenCalled();
+
+		mocks.getStoredReleases.mockRejectedValueOnce(new Error('db down'));
+		mocks.getArtistAlbums.mockResolvedValueOnce({ body: { items: [release] } });
+		const fetched = await getArtistAlbumsById({ id: 'a2', name: 'B', followers: 1 }, 50);
+		expect(fetched.picked.map((p) => p.id)).toEqual(['rel']);
+		expect(mocks.getArtistAlbums).toHaveBeenCalledTimes(1);
 	});
 });

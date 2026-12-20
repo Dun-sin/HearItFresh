@@ -2,6 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ getTracks: vi.fn() }));
 
+vi.mock('./db/spotifyArtists', () => ({
+	getStoredArtistsByName: vi.fn(async (keys: string[]) => keys.map(() => null)),
+	getStoredReleases: vi.fn(async (ids: string[]) => ids.map(() => null)),
+	saveResolvedArtists: vi.fn(),
+	saveReleases: vi.fn(),
+}));
+
 vi.mock('./spotify', async (importOriginal) => ({
 	...(await importOriginal<typeof import('./spotify')>()),
 	getTracks: mocks.getTracks,

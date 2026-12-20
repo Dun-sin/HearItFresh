@@ -56,6 +56,27 @@ model Song {
   @@index([genres], type: Gin)
 }
 
+model SpotifyArtist {
+  id                String              @id
+  name              String
+  followers         Int
+  resolvedAt        DateTime            @default(now()) @map("resolved_at")
+  releases          Json?
+  releasesFetchedAt DateTime?           @map("releases_fetched_at")
+  names             SpotifyArtistName[]
+
+  @@map("spotify_artists")
+}
+
+model SpotifyArtistName {
+  nameKey  String        @id @map("name_key")
+  artistId String        @map("artist_id")
+  artist   SpotifyArtist @relation(fields: [artistId], references: [id], onDelete: Cascade)
+
+  @@index([artistId])
+  @@map("spotify_artist_names")
+}
+
 model GeneratedPlaylist {
   id              String          @id @default(cuid())
   userId          String          @map("user_id")

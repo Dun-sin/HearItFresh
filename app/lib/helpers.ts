@@ -3,6 +3,7 @@ import {
 	getArtistAlbumsById,
 	getTracks,
 	resolveArtistsWithFollowers,
+	saveSpotifyLookups,
 	ResolvedSpotifyArtist,
 	isPopularArtistByFollowers,
 	type AlbumLookupOptions,
@@ -259,16 +260,16 @@ const BATCH_RETRY_DELAY_MS = 5000;
  * @param artists - Array of artist names or resolved Spotify artists. Resolved
  * artists reuse their cached id for the album lookup; plain names search once.
  * @param signal - Optional abort signal
- * @param options - Per-artist album count override and release-year window
+ * @param options - Release-year window
  * @param attempt - Internal batch retry counter; callers should not pass this
- * @returns Array of unique album IDs
+ * @returns The unique releases picked, and each artist's unpicked releases as spares
  */
 export const getEveryAlbum = async (
 	artists: AlbumLookupArtist[],
 	signal?: AbortSignal,
 	options: AlbumLookupOptions = {},
 	attempt = 0,
-): Promise<AlbumPick[]> => {
+): Promise<{ albums: AlbumPick[]; spare: AlbumPick[][] }> => {
 	if (signal?.aborted) throw new Error('Aborted');
 
 	const limit = pLimit(ALBUM_LOOKUP_CONCURRENCY);
@@ -279,16 +280,11 @@ export const getEveryAlbum = async (
 			limit(() =>
 				typeof artist === 'string'
 					? getArtistsAlbums(artist, shuffled.length, signal, options)
-					: getArtistAlbumsById(
-							artist.id,
-							artist.name,
-							shuffled.length,
-							signal,
-							options,
-						),
+					: getArtistAlbumsById(artist, shuffled.length, signal, options),
 			),
 		),
 	);
+	void saveSpotifyLookups();
 
 	if (signal?.aborted) throw new Error('Aborted');
 
@@ -301,9 +297,11 @@ export const getEveryAlbum = async (
 
 	// null: every track on the release is wanted
 	const byId = new Map<string, Set<string> | null>();
+	const spare: AlbumPick[][] = [];
 	for (const result of results) {
 		if (result.status !== 'fulfilled') continue;
-		for (const { id, artistIds } of result.value) {
+		if (result.value.spare.length > 0) spare.push(result.value.spare);
+		for (const { id, artistIds } of result.value.picked) {
 			const current = byId.get(id);
 			if (current === null) continue;
 			if (!artistIds?.length) {
@@ -332,7 +330,7 @@ export const getEveryAlbum = async (
 		return getEveryAlbum(artists, signal, options, attempt + 1);
 	}
 
-	return albums;
+	return { albums, spare };
 };
 
 export const getAllTracks = async (

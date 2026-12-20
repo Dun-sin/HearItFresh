@@ -50,7 +50,7 @@ export async function generateSeedPlaylist(
 		if ('error' in prepared) {
 			return { tracks: [], error: prepared.error };
 		}
-		const { seedEmbeddings, seedAudioEmbeddings } = prepared;
+		const { seedEmbeddings, seedAudio } = prepared;
 		const paceBudget = createPaceBudget();
 		const history = await loadPlaylistHistory(userId, provider);
 
@@ -59,55 +59,71 @@ export async function generateSeedPlaylist(
 		const isDifferentSound = options?.isDifferentSound;
 		const enforceAudioCutoff = !isDifferentSound && !hasSoundMix(soundMix);
 
-		const dbMatches = await findDbMatches(
-			seedEmbeddings,
-			seeds.map((s) => s.id),
-			history,
-			provider,
-			{
-				signal,
-				themeFilters: options?.themeFilters,
-				yearRange: options?.yearRange,
-				paceBudget,
-				seedAudioEmbeddings,
-				audioBudget,
-				ignoreGenre: options?.ignoreGenre,
-				enforceAudioCutoff,
-			},
-		);
-		throwIfAborted();
+		const expansionAbort = new AbortController();
+		const stopExpansion = () => expansionAbort.abort();
+		signal?.addEventListener('abort', stopExpansion, { once: true });
 
-		if (PLAYLIST_SIZE - fillableCount(dbMatches, paceMix, isDifferentSound) <= 10) {
-			return await finalizeTracks(dbMatches, {
-				quotaExhausted: false,
+		try {
+			// own audio budget: this runs while candidates are fetched, so sharing it starved candidate audio
+			const dbMatchesPending = findDbMatches(
+				seedEmbeddings,
+				seeds.map((s) => s.id),
+				history,
+				provider,
+				{
+					signal,
+					themeFilters: options?.themeFilters,
+					yearRange: options?.yearRange,
+					paceBudget,
+					seedAudioEmbeddings: seedAudio,
+					ignoreGenre: options?.ignoreGenre,
+					enforceAudioCutoff,
+				},
+			);
+			// candidate fetching only needs the DB matches to drop duplicates, so it starts now
+			const expansion = expandWithRelatedArtists({
+				seeds,
+				options,
+				seedEmbeddings,
+				seedAudioEmbeddings: seedAudio,
+				existing: dbMatchesPending,
+				history,
+				provider,
+				authCtx,
+				paceBudget,
+				audioBudget,
+				signal: expansionAbort.signal,
+			});
+			// abandoned when the DB matches alone fill the playlist
+			expansion.catch(() => {});
+
+			const dbMatches = await dbMatchesPending;
+			throwIfAborted();
+
+			if (PLAYLIST_SIZE - fillableCount(dbMatches, paceMix, isDifferentSound) <= 10) {
+				stopExpansion();
+				return await finalizeTracks(dbMatches, {
+					quotaExhausted: false,
+					paceMix,
+					soundMix,
+					isDifferentSound,
+					yearRange: options?.yearRange,
+				});
+			}
+
+			const { refs, quotaExhausted } = await expansion;
+
+			return await finalizeTracks(refs, {
+				quotaExhausted,
 				paceMix,
 				soundMix,
 				isDifferentSound,
 				yearRange: options?.yearRange,
 			});
+		} finally {
+			stopExpansion();
+			signal?.removeEventListener('abort', stopExpansion);
 		}
-
-		const { refs, quotaExhausted } = await expandWithRelatedArtists({
-			seeds,
-			options,
-			seedEmbeddings,
-			seedAudioEmbeddings,
-			existing: dbMatches,
-			history,
-			provider,
-			authCtx,
-			paceBudget,
-			audioBudget,
-			signal,
-		});
-
-		return await finalizeTracks(refs, {
-			quotaExhausted,
-			paceMix,
-			soundMix,
-			isDifferentSound,
-			yearRange: options?.yearRange,
-		});
 	} catch (error: any) {
 		console.error('Error generating seed playlist:', formatApiError(error));
 		return { tracks: [], error: error?.message || 'Unknown error' };
