@@ -27,6 +27,8 @@ import modal
 
 MERT_MODEL_ID = "m-a-p/MERT-v1-95M"
 CLAP_MODEL_ID = "laion/larger_clap_music_and_speech"
+MAX_TEXTS_PER_REQUEST = 256
+MAX_TEXT_LENGTH = 200
 
 app = modal.App("hearitfresh-audio-embed")
 
@@ -223,6 +225,20 @@ class AudioEmbedder:
 
         return _l2_normalize(embeds)
 
+    def _embed_clap_text(self, texts: list[str]) -> list[list[float]]:
+        import torch
+
+        inputs = self.clap_processor(text=texts, return_tensors="pt", padding=True)
+        inputs = {k: v.to(self.device) for k, v in inputs.items()}
+
+        with self.gpu_lock, torch.no_grad():
+            out = self.clap_model.get_text_features(**inputs)
+            if not isinstance(out, torch.Tensor):
+                out = out.pooler_output
+            embeds = out.cpu().numpy()
+
+        return [_l2_normalize(row) for row in embeds]
+
     def _embed_sync(self, audio_bytes: bytes, models: list[str]) -> dict:
         import numpy as np
         from scipy.signal import resample_poly
@@ -254,7 +270,7 @@ class AudioEmbedder:
         import asyncio
         import httpx
         from fastapi import FastAPI, Header, HTTPException
-        from pydantic import BaseModel
+        from pydantic import BaseModel, Field
 
         web_app = FastAPI(title="HearItFresh Modal Audio Embedder")
         expected_token = os.getenv("AUDIO_EMBEDDING_TOKEN", "").strip()
@@ -262,6 +278,9 @@ class AudioEmbedder:
         class EmbedRequest(BaseModel):
             url: str
             models: list[Literal["mert", "clap"]] = ["mert", "clap"]
+
+        class EmbedTextRequest(BaseModel):
+            texts: list[str] = Field(min_length=1, max_length=MAX_TEXTS_PER_REQUEST)
 
         @web_app.get("/health")
         def health():
@@ -290,5 +309,21 @@ class AudioEmbedder:
                 )
 
             return await asyncio.to_thread(self._embed_sync, audio_bytes, req.models)
+
+        @web_app.post("/embed-text")
+        async def embed_text(
+            req: EmbedTextRequest, authorization: str | None = Header(default=None)
+        ):
+            if expected_token and authorization != f"Bearer {expected_token}":
+                raise HTTPException(status_code=401, detail="Unauthorized")
+
+            texts = [t.strip() for t in req.texts]
+            if any(not t or len(t) > MAX_TEXT_LENGTH for t in texts):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Each text must be 1-{MAX_TEXT_LENGTH} characters",
+                )
+
+            return {"clap": await asyncio.to_thread(self._embed_clap_text, texts)}
 
         return web_app

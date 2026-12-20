@@ -123,3 +123,46 @@ export async function embedAudioPreview(
 		return null;
 	}
 }
+
+const MAX_TEXTS_PER_REQUEST = 256;
+
+/** CLAP text vectors, in the same space as the audio vectors, for each text. */
+export async function embedClapTexts(texts: string[]): Promise<number[][]> {
+	const baseUrl = getAudioEmbeddingUrl();
+	if (!baseUrl) throw new Error('AUDIO_EMBEDDING_URL is not set');
+
+	const vectors: number[][] = [];
+	for (let i = 0; i < texts.length; i += MAX_TEXTS_PER_REQUEST) {
+		const chunk = texts.slice(i, i + MAX_TEXTS_PER_REQUEST);
+		const { data } = await withRetry(
+			() =>
+				axios.post(
+					`${baseUrl}/embed-text`,
+					{ texts: chunk },
+					{
+						headers: { 'Content-Type': 'application/json', ...authHeaders() },
+						timeout: REQUEST_TIMEOUT_MS,
+					},
+				),
+			{
+				errors: axiosErrors,
+				label: 'CLAP text embedding',
+				retryOn: RETRYABLE_STATUSES,
+			},
+		);
+
+		const rows: unknown[] = Array.isArray(data?.clap) ? data.clap : [];
+		if (rows.length !== chunk.length) {
+			throw new Error(
+				`CLAP text embedding returned ${rows.length} vectors for ${chunk.length} texts`,
+			);
+		}
+		rows.forEach((row, j) => {
+			const vector = validateVector(row, CLAP_DIM);
+			if (!vector) throw new Error(`Invalid CLAP vector for "${chunk[j]}"`);
+			vectors.push(vector);
+		});
+	}
+
+	return vectors;
+}

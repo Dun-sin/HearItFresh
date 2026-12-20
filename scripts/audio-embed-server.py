@@ -22,12 +22,14 @@ import httpx
 import numpy as np
 import torch
 from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from transformers import AutoModel, ClapModel, ClapProcessor, Wav2Vec2FeatureExtractor
 
 MERT_MODEL_ID = os.getenv("MERT_MODEL_ID", "m-a-p/MERT-v1-95M")
 CLAP_MODEL_ID = os.getenv("CLAP_MODEL_ID", "laion/larger_clap_music_and_speech")
 AUTH_TOKEN = os.getenv("AUDIO_EMBEDDING_TOKEN", "").strip()
+MAX_TEXTS_PER_REQUEST = 256
+MAX_TEXT_LENGTH = 200
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 app = FastAPI(title="HearItFresh Audio Embedding Service")
@@ -41,6 +43,10 @@ _clap_processor = None
 class EmbedRequest(BaseModel):
     url: str
     models: list[Literal["mert", "clap"]] = ["mert", "clap"]
+
+
+class EmbedTextRequest(BaseModel):
+    texts: list[str] = Field(min_length=1, max_length=MAX_TEXTS_PER_REQUEST)
 
 
 def _get_mert():
@@ -171,6 +177,20 @@ def _embed_clap(audio_bytes: bytes) -> list[float]:
     return _l2_normalize(embeds)
 
 
+def _embed_clap_text(texts: list[str]) -> list[list[float]]:
+    processor, model = _get_clap()
+    inputs = processor(text=texts, return_tensors="pt", padding=True)
+    inputs = {k: v.to(DEVICE) for k, v in inputs.items()}
+
+    with torch.no_grad():
+        out = model.get_text_features(**inputs)
+        if not isinstance(out, torch.Tensor):
+            out = out.pooler_output
+        embeds = out.cpu().numpy()
+
+    return [_l2_normalize(row) for row in embeds]
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "device": DEVICE, "mert": MERT_MODEL_ID, "clap": CLAP_MODEL_ID}
@@ -198,6 +218,20 @@ async def embed(req: EmbedRequest, authorization: str | None = Header(default=No
         result["clap"] = _embed_clap(audio_bytes)
 
     return result
+
+
+@app.post("/embed-text")
+def embed_text(req: EmbedTextRequest, authorization: str | None = Header(default=None)):
+    if AUTH_TOKEN and authorization != f"Bearer {AUTH_TOKEN}":
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    texts = [t.strip() for t in req.texts]
+    if any(not t or len(t) > MAX_TEXT_LENGTH for t in texts):
+        raise HTTPException(
+            status_code=422, detail=f"Each text must be 1-{MAX_TEXT_LENGTH} characters"
+        )
+
+    return {"clap": _embed_clap_text(texts)}
 
 
 if __name__ == "__main__":
